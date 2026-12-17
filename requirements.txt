@@ -3,4 +3,4 @@ bottle>=0.13
 peewee>=3.17
 Jinja2>=3.1
 reportlab>=4.0
-waitress>=3.0
+waitress>=3.0.2
