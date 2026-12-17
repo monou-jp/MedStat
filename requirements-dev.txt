@@ -1,0 +1,3 @@
+# 開発・テスト用（python -m pip install -r requirements-dev.txt）
+-r requirements.txt
+pytest>=8

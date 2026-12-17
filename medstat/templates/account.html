@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card mx-auto mt-3" style="max-width:420px"><div class="card-body">
+  <h1 class="h5 mb-3">パスワード変更</h1>
+  {% if msg %}<div class="alert alert-{{ msg[0] }} py-2 small">{{ msg[1] }}</div>{% endif %}
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf }}">
+    <div class="mb-2"><label class="form-label small">現在のパスワード</label><input type="password" name="current" class="form-control" required></div>
+    <div class="mb-2"><label class="form-label small">新しいパスワード（8文字以上）</label><input type="password" name="new" class="form-control" required minlength="8"></div>
+    <div class="mb-3"><label class="form-label small">新しいパスワード（確認）</label><input type="password" name="new2" class="form-control" required minlength="8"></div>
+    <button class="btn btn-primary">変更</button>
+  </form>
+</div></div>
+{% endblock %}

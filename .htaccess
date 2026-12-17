@@ -1,0 +1,44 @@
+# MedStat を Apache の CGI で動かすための設定（Apache 2.4 以降）
+# 詳しくは docs/install.md の「CGI で動かす」を参照してください。
+
+# CGI 実行の許可と拡張子の関連付け
+Options +ExecCGI -Indexes
+AddHandler cgi-script .cgi
+DirectoryIndex index.cgi
+
+# ---- 設定（必要に応じてコメントを外して変更） ----
+# データファイルはできるだけ公開ディレクトリの外に置いてください
+# SetEnv MEDSTAT_DB /home/USER/medstat-data/medstat.db
+# 初回のみ: ユーザーがいなければこのパスワードで admin を作成（作成後は削除してください）
+# SetEnv MEDSTAT_ADMIN_PASSWORD change-this-password
+# HTTPS で運用する場合
+# SetEnv MEDSTAT_SECURE_COOKIE 1
+
+# ---- 公開してはいけないファイルへのアクセスを拒否 ----
+# データベース・バックアップ・ソース・スクリプト・ドキュメント類
+<FilesMatch "(?i)\.(db|db-wal|db-shm|db-journal|sqlite3?|py|pyc|bat|sh|ini|cfg|toml|txt|md|log|csv|yml|yaml)$">
+    Require all denied
+</FilesMatch>
+<FilesMatch "^(\.|LICENSE|requirements)">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # バックアップ・ソースなどのディレクトリは直接アクセス不可
+    # （/data/ は画面の URL でもあるためここでは拒否せず、.db ファイルを上の FilesMatch で拒否する）
+    RewriteRule ^(backups|tests|docs|samples|\.git|\.github)(/|$) - [F,L]
+
+    # 静的ファイル（/static/...）は medstat/static/ から配信
+    RewriteRule ^static/(.*)$ medstat/static/$1 [L]
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
+    RewriteRule ^medstat/ - [F,L]
+
+    # 実在するファイルはそのまま配信（上で拒否したもの以外）
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^ - [L]
+
+    # それ以外は index.cgi へ（PATH_INFO を付与）
+    RewriteRule ^(.*)$ index.cgi/$1 [QSA,L]
+</IfModule>

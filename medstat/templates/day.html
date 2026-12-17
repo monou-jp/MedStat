@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% import "_tables.html" as T %}
+{% block title %}日報 {{ d }}{% endblock %}
+{% block content %}
+{% set t = rep.total %}
+<div class="page-head">
+  <h1>日報 {{ rep.label }}</h1>
+  {% if rep.holiday %}<span class="badge text-bg-danger">{{ rep.holiday }}</span>{% endif %}
+  {% if not rep.clinic %}<span class="badge text-bg-secondary">外来休診日</span>{% endif %}
+  {% if not rep.entered %}<span class="badge text-bg-warning">未入力</span>{% endif %}
+  <input type="date" class="form-control form-control-sm w-auto" value="{{ d }}" data-nav-month="/day/{ym}">
+  <div class="btn-group btn-group-sm">
+    <a class="btn btn-outline-secondary" href="/day/{{ prev_d }}">‹ 前日</a>
+    <a class="btn btn-outline-secondary" href="/day/{{ next_d }}">翌日 ›</a>
+  </div>
+  <div class="ms-auto d-flex gap-2">
+    <a class="btn btn-sm btn-outline-secondary" href="/daily/{{ d }}/{{ d }}">入力・修正</a>
+    {{ T.pdf_menu('/day/' ~ d ~ '/pdf', S.pdf_orient_daily, 'daily', S.daily_pdf_charts, '日報PDF') }}
+  </div>
+</div>
+<div class="small text-muted mb-2">{{ rep.ym|ymlabel }}：{{ rep.month_status }}　／　前日在院の繰越元：{{ rep.prev_src or 'なし' }}{% if rep.note %}　／　<b>メモ：</b>{{ rep.note }}{% endif %}</div>
+
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-4 col-xl-2"><div class="kpi"><div class="lbl">在院患者数（24時）</div><div class="val">{{ t.census|fint }}<small>人</small></div><div class="sub">前日 {{ t.prev|fint }}／空床 {{ t.vacant|fint }}</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="kpi"><div class="lbl">本日の入院／退院</div><div class="val">{{ t.admissions|fint }}<small>／{{ t.discharges|fint }}</small></div><div class="sub">うち死亡 {{ t.deaths|fint }}</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="kpi"><div class="lbl">病床稼働率（当日）</div><div class="val">{{ t.occ_day|fpct }}</div><div class="sub">当月 {{ t.mtd_occ|fpct }}（{{ rep.ip_days_mtd }}日分）</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="kpi"><div class="lbl">年度累計 稼働率</div><div class="val">{{ t.fy_occ|fpct }}</div><div class="sub">目標 {{ t.target|fpct }} {% if t.target is not none and t.fy_occ is not none %}{{ T.diff(t.fy_occ - t.target) }}{% endif %}</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="kpi"><div class="lbl">当月 1日平均在院</div><div class="val">{{ t.mtd_avg|fnum }}<small>人</small></div><div class="sub">前年同月 {{ t.prev_year_avg|fnum }}／平均在院 {{ t.mtd_alos|fnum }}日</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="kpi"><div class="lbl">外来（本日）</div><div class="val">{{ rep.op_total.total|fint }}<small>人</small></div><div class="sub">当月1日平均 {{ rep.op_total.mtd_daily|fnum }}（{{ rep.clinic_mtd }}診療日）{% if rep.op_target_daily %}／目標 {{ rep.op_target_daily|fnum }}{% endif %}</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6 col-xxl-3"><div class="card h-100"><div class="card-header small">当月の在院患者数（日別・24時）</div><div class="card-body p-2"><div class="chart-box" style="height:220px"><canvas id="dc1"></canvas></div></div></div></div>
+  <div class="col-lg-6 col-xxl-3"><div class="card h-100"><div class="card-header small">当月の入院・退院（日別）</div><div class="card-body p-2"><div class="chart-box" style="height:220px"><canvas id="dc2"></canvas></div></div></div></div>
+  <div class="col-lg-6 col-xxl-3"><div class="card h-100"><div class="card-header small">病棟別 稼働率（当日・当月・目標）</div><div class="card-body p-2"><div class="chart-box" style="height:220px"><canvas id="dc3"></canvas></div></div></div></div>
+  <div class="col-lg-6 col-xxl-3"><div class="card h-100"><div class="card-header small">当月の外来患者数（日別・灰色は休診日）</div><div class="card-body p-2"><div class="chart-box" style="height:220px"><canvas id="dc4"></canvas></div></div></div></div>
+</div>
+
+{% if rep.checks %}
+<div class="card mb-3"><div class="card-header">入力チェック</div><ul class="list-group list-group-flush small">
+  {% for lvl, m in rep.checks %}<li class="list-group-item py-1"><span class="badge {{ 'text-bg-danger' if lvl == 'error' else ('text-bg-warning' if lvl == 'warn' else 'text-bg-light') }} me-1">{{ {'error':'エラー','warn':'確認','info':'情報'}[lvl] }}</span>{{ m }}</li>{% endfor %}
+</ul></div>
+{% endif %}
+
+<div class="row g-3">
+<div class="col-xxl-10">
+<div class="card mb-3"><div class="card-header">病棟別</div><div class="table-wrap">
+<table class="table table-bordered table-sm stat mb-0">
+  <thead>
+    <tr><th rowspan="2" class="l">病棟</th><th rowspan="2">病床</th><th colspan="{{ 10 }}">本日</th><th colspan="6" class="c-cum">当月累計（{{ rep.ip_days_mtd }}日）</th><th colspan="2" class="c-tgt">年度</th></tr>
+    <tr><th>前日在院</th><th>入院</th><th>転科入</th><th>転棟入</th><th>退院</th><th>死亡</th><th>転科出</th><th>転棟出</th><th>在院</th><th>空床</th>
+        <th class="c-cum">延数</th><th class="c-cum">1日平均</th><th class="c-cum">稼働率</th><th class="c-cum">新入院</th><th class="c-cum">退院</th><th class="c-cum">平均在院日数</th>
+        <th class="c-tgt">稼働率累計</th><th class="c-tgt">目標</th></tr>
+  </thead>
+  <tbody>
+  {% for r in rep.wards + [dict(t, name='合計')] %}
+  <tr class="{{ 'total' if loop.last }}"><td class="l">{{ r.name }}</td><td>{{ r.beds|fint }}</td>
+    <td>{{ r.prev|fint }}</td><td>{{ r.admissions|fint }}</td><td>{{ r.tin_dept|fint }}</td><td>{{ r.tin_ward|fint }}</td><td>{{ r.discharges|fint }}</td><td>{{ r.deaths|fint }}</td>
+    <td>{{ r.tout_dept|fint }}</td><td>{{ r.tout_ward|fint }}</td><td class="fw-bold">{{ r.census|fint }}{% if r.nb_census %}<span class="text-muted small">＋新{{ r.nb_census }}</span>{% endif %}</td><td>{{ r.vacant|fint }}</td>
+    <td class="c-cum">{{ r.mtd_days|fint }}</td><td class="c-cum">{{ r.mtd_avg|fnum }}</td><td class="c-cum">{{ r.mtd_occ|fpct }}</td><td class="c-cum">{{ r.mtd_adm|fint }}</td><td class="c-cum">{{ r.mtd_dis|fint }}</td><td class="c-cum">{{ r.mtd_alos|fnum }}</td>
+    <td class="c-tgt">{{ r.fy_occ|fpct }}</td><td class="c-tgt">{{ r.target|fpct }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<div class="card-footer small text-muted">退院は死亡を含む総数。稼働率の分子：{{ rep.rules.basis_label() }}。{% for x in rep.rules.describe()[2:4] %}{{ x }}。{% endfor %}</div></div>
+
+<div class="card mb-3"><div class="card-header">診療科別</div><div class="table-wrap">
+<table class="table table-bordered table-sm stat mb-0">
+  <thead><tr><th class="l">診療科</th><th>前日在院</th><th>入院</th><th>転科入</th><th>転棟入</th><th>退院</th><th>死亡</th><th>転科出</th><th>転棟出</th><th>在院</th>
+    <th class="c-cum">当月延数</th><th class="c-cum">1日平均</th><th class="c-cum">新入院</th><th class="c-cum">退院</th><th class="c-cum">平均在院日数</th></tr></thead>
+  <tbody>
+  {% for r in rep.depts + [dict(t, name='合計')] %}
+  <tr class="{{ 'total' if loop.last }}"><td class="l">{{ r.name }}</td><td>{{ r.prev|fint }}</td><td>{{ r.admissions|fint }}</td><td>{{ r.tin_dept|fint }}</td><td>{{ r.tin_ward|fint }}</td>
+    <td>{{ r.discharges|fint }}</td><td>{{ r.deaths|fint }}</td><td>{{ r.tout_dept|fint }}</td><td>{{ r.tout_ward|fint }}</td><td class="fw-bold">{{ r.census|fint }}</td>
+    <td class="c-cum">{{ r.mtd_days|fint }}</td><td class="c-cum">{{ r.mtd_avg|fnum }}</td><td class="c-cum">{{ r.mtd_adm|fint }}</td><td class="c-cum">{{ r.mtd_dis|fint }}</td><td class="c-cum">{{ r.mtd_alos|fnum }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+
+<div class="card mb-3"><div class="card-header">外来</div><div class="table-wrap">
+<table class="table table-bordered table-sm stat mb-0">
+  <thead><tr><th class="l">診療科</th>{% for f, l in OP_FIELDS %}<th>{{ l }}</th>{% endfor %}<th>外来計</th><th class="c-cum">当月累計</th><th class="c-cum">当月1日平均</th></tr></thead>
+  <tbody>
+  {% for r in rep.op_rows + [rep.op_total] %}
+  <tr class="{{ 'total' if loop.last }}"><td class="l">{{ r.name }}</td>{% for f, l in OP_FIELDS %}<td>{{ r[f]|fint }}</td>{% endfor %}
+    <td class="fw-bold">{{ r.total|fint }}</td><td class="c-cum">{{ r.mtd|fint }}</td><td class="c-cum">{{ r.mtd_daily|fnum }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<div class="card-footer small text-muted">外来計 ＝ {{ rep.rules.op_total_label() }}。前年同月の1日平均 {{ rep.op_prev_year_daily|fnum }}人。</div></div>
+</div>
+<div class="col-xxl-2">
+  {% if missing %}<div class="card mb-3 border-warning"><div class="card-header">未入力の日</div><div class="card-body small py-2">
+    {% for x in missing %}<a href="/daily/{{ x }}/{{ x }}" class="d-inline-block me-2">{{ x|shortdate }}</a>{% endfor %}
+    <div class="mt-2"><a class="btn btn-sm btn-warning" href="/daily">まとめて入力</a></div></div></div>{% endif %}
+  <div class="card"><div class="card-header">入力済みの日</div><div class="list-group list-group-flush small" style="max-height:520px;overflow:auto">
+    {% for x in recent %}<a class="list-group-item list-group-item-action py-1 {{ 'active' if x == d }}" href="/day/{{ x }}">{{ x|shortdate }}{% if x[:7] != (recent[loop.index0 - 1][:7] if loop.index0 else x[:7]) %}{% endif %}</a>{% endfor %}
+  </div></div>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  const S = {{ rep.series|tojson_safe }};
+  const W = {{ rep.wards|map(attribute='name')|list|tojson_safe }};
+  const occDay = {{ rep.wards|map(attribute='occ_day')|list|tojson_safe }}, occM = {{ rep.wards|map(attribute='mtd_occ')|list|tojson_safe }}, tg = {{ rep.wards|map(attribute='target')|list|tojson_safe }};
+  const P = window.MS_PALETTE, labels = S.labels.map(x => x + '日'), idx = S.index;
+  const flat = v => S.labels.map(() => v);
+  const hi = (base, alt) => S.labels.map((_, i) => i === idx ? alt : base);
+  const ds1 = [{label:'在院患者数', data:S.census, borderColor:P[0], backgroundColor:P[0], borderWidth:2.5, pointRadius:hi(1.5, 4), tension:.2}];
+  ds1.push({label:'病床数', data:flat(S.beds), borderColor:'#7a7f87', borderWidth:1, pointRadius:0});
+  if (S.target_census) ds1.push({label:'目標稼働率相当', data:flat(Math.round(S.target_census)), borderColor:'#b3261e', borderDash:[4,3], borderWidth:1, pointRadius:0});
+  if (S.prev_year_avg) ds1.push({label:'前年同月平均', data:flat(Math.round(S.prev_year_avg*10)/10), borderColor:'#2b9a8c', borderDash:[4,3], borderWidth:1, pointRadius:0});
+  msChart('dc1', {type:'line', data:{labels, datasets:ds1}, options:{plugins:{legend:{labels:{boxWidth:10, font:{size:10}}}}}});
+  msChart('dc2', {type:'bar', data:{labels, datasets:[
+    {label:'入院', data:S.admissions, backgroundColor:hi('#5b8fd1', '#1f5aa6')},
+    {label:'退院', data:S.discharges, backgroundColor:hi('#e8a46a', '#c66b1f')}]}, options:{plugins:{legend:{labels:{boxWidth:10}}}}});
+  msChart('dc3', {type:'bar', data:{labels:W, datasets:[
+    {label:'当日', data:occDay, backgroundColor:'#1f5aa6'},
+    {label:'当月', data:occM, backgroundColor:'#9dbbe0'},
+    {type:'line', label:'目標', data:tg, borderColor:'#b3261e', backgroundColor:'#b3261e', showLine:false, pointStyle:'line', pointRadius:14, pointBorderWidth:2.5}]},
+    options:{scales:{y:{beginAtZero:true, ticks:{callback:v => v + '%'}}}, plugins:{legend:{labels:{boxWidth:10}}}}});
+  const ops = [{type:'bar', label:'外来患者数', data:S.op, backgroundColor:S.clinic.map((c, i) => i === idx ? '#c66b1f' : (c ? '#e8a46a' : '#d9dde3'))}];
+  if (S.op_target_daily) ops.push({type:'line', label:'目標/日', data:flat(Math.round(S.op_target_daily)), borderColor:'#b3261e', borderDash:[4,3], borderWidth:1, pointRadius:0});
+  if (S.op_avg) ops.push({type:'line', label:'当月平均', data:flat(Math.round(S.op_avg)), borderColor:'#1f5aa6', borderDash:[4,3], borderWidth:1, pointRadius:0});
+  msChart('dc4', {type:'bar', data:{labels, datasets:ops}, options:{plugins:{legend:{labels:{boxWidth:10}}}}});
+})();
+</script>
+{% endblock %}

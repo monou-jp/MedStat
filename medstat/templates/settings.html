@@ -1,0 +1,261 @@
+{% extends "base.html" %}
+{% block title %}設定{% endblock %}
+{% block content %}
+<div class="page-head"><h1>設定</h1></div>
+{% set tabs = [('general','基本設定'),('rules','運用・集計ルール'),('wards','病棟'),('depts','診療科'),('beds','病床数の変更履歴'),('targets','目標値・診療日数'),('custom','独自指標'),('users','ユーザー')] %}
+<ul class="nav nav-tabs mb-3">{% for k, l in tabs %}<li class="nav-item"><a class="nav-link {{ 'active' if tab == k }}" href="/settings?tab={{ k }}">{{ l }}</a></li>{% endfor %}</ul>
+
+{% if tab == 'general' %}
+<form method="post" action="/settings/general" class="card" style="max-width:900px"><div class="card-body">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="section" value="general">
+  <div class="row g-3">
+    <div class="col-md-6"><label class="form-label small">病院名</label><input name="hospital_name" class="form-control form-control-sm" value="{{ S.hospital_name }}"></div>
+    <div class="col-md-6"><label class="form-label small">報告書タイトル</label><input name="report_title" class="form-control form-control-sm" value="{{ S.report_title }}"></div>
+    <div class="col-md-3"><label class="form-label small">年度開始月</label>
+      <select name="fy_start_month" class="form-select form-select-sm">{% for m in range(1, 13) %}<option value="{{ m }}" {{ 'selected' if S.fy_start_month|int == m }}>{{ m }}月</option>{% endfor %}</select></div>
+    <div class="col-md-3"><label class="form-label small">比較基準年度（任意）</label><input name="baseline_fy" class="form-control form-control-sm" value="{{ S.baseline_fy }}" placeholder="例：2018（コロナ前）"></div>
+    <div class="col-md-2"><label class="form-label small">注意 z 値</label><input name="z_warn" class="form-control form-control-sm" value="{{ S.z_warn }}"></div>
+    <div class="col-md-2"><label class="form-label small">要対応 z 値</label><input name="z_alert" class="form-control form-control-sm" value="{{ S.z_alert }}"></div>
+    <div class="col-md-2"><label class="form-label small">比較する過去月数</label><input name="history_months" class="form-control form-control-sm" value="{{ S.history_months }}"></div>
+    <div class="col-12"><label class="form-label small">PDF フッター（例：取扱注意・院内限り）</label><input name="report_footer" class="form-control form-control-sm" value="{{ S.report_footer }}"></div>
+    <div class="col-12"><label class="form-label small d-block">PDF の用紙の向き（既定。出力時に都度変更もできます）</label>
+      <div class="d-flex flex-wrap gap-4">
+      {% for k, l in [('daily','日報'),('monthly','月報'),('annual','年報')] %}
+        <div><span class="small me-2">{{ l }}</span>
+        {% set cur = S['pdf_orient_' ~ k] %}
+        <div class="form-check form-check-inline"><input class="form-check-input" type="radio" name="pdf_orient_{{ k }}" value="portrait" id="o{{ k }}p" {{ 'checked' if cur == 'portrait' }}><label class="form-check-label" for="o{{ k }}p">縦</label></div>
+        <div class="form-check form-check-inline"><input class="form-check-input" type="radio" name="pdf_orient_{{ k }}" value="landscape" id="o{{ k }}l" {{ 'checked' if cur == 'landscape' }}><label class="form-check-label" for="o{{ k }}l">横</label></div></div>
+      {% endfor %}
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="daily_pdf_charts" id="dpc" {{ 'checked' if S.daily_pdf_charts == '1' }}><label class="form-check-label" for="dpc">日報 PDF にグラフを付ける</label></div>
+      </div></div>
+    <div class="col-12"><label class="form-label small d-block">月報 PDF に含めるページ（既定）</label>
+      {% for k, l in [('inpatient','入院'),('outpatient','外来'),('movement','患者動態'),('kpi','主要指標・所見'),('trend','推移グラフ'),('custom','その他の指標')] %}
+      <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="pdf_pages" value="{{ k }}" id="pp{{ k }}" {{ 'checked' if k in S.pdf_pages }}><label class="form-check-label" for="pp{{ k }}">{{ l }}</label></div>
+      {% endfor %}</div>
+    <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="auth_enabled" id="ae" {{ 'checked' if S.auth_enabled == '1' }}>
+      <label class="form-check-label" for="ae">サーバーモードでログインを必須にする（ローカルモードでは常にログイン不要）</label>
+      <div class="form-text text-danger">外すと、接続できる人は誰でもログインなしで管理者として操作できます。通常は外さないでください。</div></div></div>
+  </div>
+  <button class="btn btn-primary btn-sm mt-3">保存</button>
+</div></form>
+
+{% elif tab == 'rules' %}
+{% set R = store.rules %}
+<form method="post" action="/settings/general" style="max-width:1000px">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="section" value="rules">
+  <div class="card mb-3"><div class="card-header">修正の運用（レセプト等による修正をどこに入れるか）</div><div class="card-body">
+    <div class="form-check mb-2"><input class="form-check-input" type="radio" name="correction_mode" value="monthly" id="cm1" {{ 'checked' if R.mode == 'monthly' }}>
+      <label class="form-check-label" for="cm1"><b>月報で修正して確定する</b>（翌月以降の基準にする）<br>
+      <span class="small text-muted">日報は日々そのまま配布。月が明けたら「月次締め」で日報合計から月報を作り、レセ等の修正を入れて確定公開。確定した月報（月末在院数を含む）が翌月日報の前日在院の繰越元・年度累計の基準になる。日報の記録は修正されずに残る。</span></label></div>
+    <div class="form-check"><input class="form-check-input" type="radio" name="correction_mode" value="daily" id="cm2" {{ 'checked' if R.mode == 'daily' }}>
+      <label class="form-check-label" for="cm2"><b>日報を常に正とする</b><br>
+      <span class="small text-muted">月報・年報は常に日報の合計。修正が必要なら該当日の日報を直す（在院数は以降の日へ自動で繰り越し直し）。月末に「確定」すると編集不可。</span></label></div>
+    <div class="row g-3 mt-1">
+      <div class="col-md-6"><label class="form-label small">在院数（24時現在）の入力方法</label>
+        <select name="census_input" class="form-select form-select-sm">
+          <option value="auto" {{ 'selected' if R.census_input == 'auto' }}>自動計算：前日在院＋入院・転入−退院・転出（運用開始日のみ直接入力）</option>
+          <option value="manual" {{ 'selected' if R.census_input == 'manual' }}>直接入力：病棟日誌の在院数を入れる（計算と合わないと警告）</option>
+        </select></div>
+      <div class="col-md-3"><label class="form-label small">日報の運用開始日</label><input type="date" name="daily_start" value="{{ S.daily_start }}" class="form-control form-control-sm">
+        <div class="form-text">未入力日チェックの起点</div></div>
+    </div>
+  </div></div>
+
+  <div class="card mb-3"><div class="card-header">入院のカウントルール</div><div class="card-body">
+    <div class="row g-3">
+      <div class="col-md-7"><label class="form-label small">病床稼働率の分子</label>
+        <select name="occupancy_basis" class="form-select form-select-sm">
+          <option value="handled" {{ 'selected' if R.basis == 'handled' }}>取扱患者数（在院患者延数＋退院）</option>
+          <option value="census" {{ 'selected' if R.basis == 'census' }}>在院患者延数（病院報告の病床利用率と同じ）</option>
+          <option value="admit" {{ 'selected' if R.basis == 'admit' }}>在院患者延数＋新入院</option>
+        </select></div>
+      <div class="col-md-5"><label class="form-label small">死亡の扱い</label>
+        <select name="rule_death_in_discharge" class="form-select form-select-sm">
+          <option value="1" {{ 'selected' if R.death_in_dis }}>退院数に死亡を含む（死亡は内数）</option>
+          <option value="0" {{ 'selected' if not R.death_in_dis }}>退院数は生存退院のみ（死亡は別に入力）</option>
+        </select></div>
+      <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="rule_sameday" id="rs" {{ 'checked' if R.sameday_count }}>
+        <label class="form-check-label" for="rs">同日入退院（日帰り入院）を在院患者延数に1日として加える <span class="small text-muted">（オフ＝24時在院のみ数える。同日入退院は入院・退院の内数として入力）</span></label></div></div>
+    </div>
+    <hr>
+    <div class="fw-bold small mb-2">新生児</div>
+    <div class="row g-3">
+      <div class="col-md-4"><div class="form-check"><input class="form-check-input" type="checkbox" name="rule_newborn_inpatient" id="ni" {{ 'checked' if R.nb_inpatient }}>
+        <label class="form-check-label" for="ni">入院患者に含める<br><span class="small text-muted">在院延数・入退院・平均在院日数に算入</span></label></div></div>
+      <div class="col-md-4"><div class="form-check"><input class="form-check-input" type="checkbox" name="rule_newborn_bed" id="nbb" {{ 'checked' if R.nb_bed }}>
+        <label class="form-check-label" for="nbb">病床稼働に含める<br><span class="small text-muted">稼働率の分子・空床数に算入（ベッドを使う場合）</span></label></div></div>
+      <div class="col-md-4"><label class="form-label small">計上する診療科</label>
+        <select name="newborn_dept" class="form-select form-select-sm"><option value="">自動（産科→小児科）</option>
+          {% for d in store.depts %}<option value="{{ d.id }}" {{ 'selected' if S.newborn_dept == d.id|string }}>{{ d.name }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="form-text">例：「ベッドに入れるので稼働には数えるが、入院患者数には入れない」→ 左オフ・中央オン。新生児の入力欄は病棟設定の「新生児あり」で表示されます。</div>
+  </div></div>
+
+  <div class="card mb-3"><div class="card-header">外来のカウントルール・診療日</div><div class="card-body">
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="op_include_after_hours" id="oa" {{ 'checked' if R.op_after }}><label class="form-check-label" for="oa">時間外患者を外来患者数に含める</label></div>
+    <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="op_include_consult" id="oc" {{ 'checked' if R.op_consult }}><label class="form-check-label" for="oc">入院中他科受診を外来患者数に含める</label></div>
+    <label class="form-label small d-block">外来診療日の曜日</label>
+    {% set wd = S.outpatient_weekdays.split(',') %}
+    {% for i, l in [(0,'月'),(1,'火'),(2,'水'),(3,'木'),(4,'金'),(5,'土'),(6,'日')] %}
+    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="outpatient_weekdays" value="{{ i }}" id="wd{{ i }}" {{ 'checked' if i|string in wd }}><label class="form-check-label" for="wd{{ i }}">{{ l }}</label></div>
+    {% endfor %}
+    <div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="holiday_clinic" id="hc" {{ 'checked' if store.holiday_clinic }}><label class="form-check-label" for="hc">祝日も外来診療日とする</label></div>
+    <div class="mt-2" style="max-width:520px"><label class="form-label small">毎年の休診日（月-日をカンマ区切り）</label>
+      <input name="closed_days" class="form-control form-control-sm" value="{{ S.closed_days }}" placeholder="12-29,12-30,12-31,01-02,01-03"></div>
+    <div class="form-text">特定の日の休診・臨時診療は日報入力画面の「外来診療日」チェックで変更できます。外来の1日平均・目標按分はこの診療日数で計算します。</div>
+  </div></div>
+  <button class="btn btn-primary btn-sm">保存</button>
+  <span class="small text-muted ms-2">ルールは集計時に適用するので、変更すると過去分も含めて再計算されます（入力済みデータは変わりません）。</span>
+</form>
+
+{% elif tab == 'wards' %}
+<p class="small text-muted">「受入診療科」にチェックした組合せが月次入力の行になります（未選択なら入院ありの全診療科）。過去データのある病棟は削除できないため無効化されます。</p>
+{% for w in store.wards + [none] %}
+<form method="post" action="/settings/ward" class="card mb-2 {{ 'border-primary' if not w }}"><div class="card-body py-2">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% if w %}<input type="hidden" name="id" value="{{ w.id }}">{% else %}<div class="fw-bold small mb-1 text-primary">＋ 病棟を追加</div>{% endif %}
+  <div class="row g-2 align-items-end">
+    <div class="col-md-2"><label class="form-label small mb-0">病棟名</label><input name="name" class="form-control form-control-sm" value="{{ w.name if w }}" required></div>
+    <div class="col-md-1"><label class="form-label small mb-0">基本病床数</label><input name="beds" class="form-control form-control-sm text-end" value="{{ w.beds if w else '' }}"></div>
+    <div class="col-md-2"><label class="form-label small mb-0">種別</label><select name="ward_type" class="form-select form-select-sm">{% for t in WARD_TYPES %}<option {{ 'selected' if w and w.ward_type == t }}>{{ t }}</option>{% endfor %}</select></div>
+    <div class="col-md-1"><label class="form-label small mb-0">並び順</label><input name="sort" class="form-control form-control-sm text-end" value="{{ w.sort if w else (store.wards|length) }}"></div>
+    <div class="col-md-1"><div class="form-check"><input class="form-check-input" type="checkbox" name="has_newborn" id="wn{{ w.id if w else 'n' }}" {{ 'checked' if w and w.has_newborn }}><label class="form-check-label small" for="wn{{ w.id if w else 'n' }}">新生児あり</label></div></div>
+    {% if w %}<div class="col-md-1"><div class="form-check"><input class="form-check-input" type="checkbox" name="active" id="wa{{ w.id }}" {{ 'checked' if w.active }}><label class="form-check-label small" for="wa{{ w.id }}">有効</label></div></div>{% endif %}
+    <div class="col-md text-end">
+      <button class="btn btn-sm btn-primary">保存</button>
+      {% if w %}<button class="btn btn-sm btn-outline-danger" formaction="/settings/ward/{{ w.id }}/delete" data-confirm="{{ w.name }} を削除（またはデータがあれば無効化）しますか？">削除</button>{% endif %}
+    </div>
+  </div>
+  <div class="mt-2 small"><span class="text-muted me-2">受入診療科：</span>
+    {% for d in store.depts if d.has_inpatient %}
+    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="depts" value="{{ d.id }}" id="wd{{ w.id if w else 'n' }}-{{ d.id }}" {{ 'checked' if w and d.id in store.ward_depts.get(w.id, []) }}><label class="form-check-label" for="wd{{ w.id if w else 'n' }}-{{ d.id }}">{{ d.name }}</label></div>
+    {% endfor %}
+  </div>
+  {% if w %}<div class="small text-muted">今月時点の病床数：{{ store.beds('ward', w.id, cur_ym) }}床（変更履歴を反映）</div>{% endif %}
+</div></form>
+{% endfor %}
+
+{% elif tab == 'depts' %}
+<p class="small text-muted">配分病床は診療科別稼働率の分母です（合計が病院の病床数になるよう配分）。入院／外来のチェックで入力画面と月報の表示対象が決まります。</p>
+<div class="table-wrap"><table class="table table-sm stat" style="max-width:1000px">
+  <thead><tr><th class="l">診療科名</th><th>配分病床</th><th>入院</th><th>外来</th><th>並び順</th><th>有効</th><th></th></tr></thead>
+  <tbody>
+  {% for d in store.depts + [none] %}{% set fid = 'df' ~ (d.id if d else 'new') %}
+  <tr class="{{ 'table-primary' if not d }}">
+    <td class="l"><input form="{{ fid }}" name="name" class="form-control form-control-sm" value="{{ d.name if d }}" placeholder="{{ '＋ 新しい診療科' if not d }}"></td>
+    <td><input form="{{ fid }}" name="beds" class="form-control form-control-sm text-end" style="width:6rem" value="{{ d.beds if d else 0 }}"></td>
+    <td class="text-center"><input form="{{ fid }}" class="form-check-input" type="checkbox" name="has_inpatient" {{ 'checked' if not d or d.has_inpatient }}></td>
+    <td class="text-center"><input form="{{ fid }}" class="form-check-input" type="checkbox" name="has_outpatient" {{ 'checked' if not d or d.has_outpatient }}></td>
+    <td><input form="{{ fid }}" name="sort" class="form-control form-control-sm text-end" style="width:5rem" value="{{ d.sort if d else store.depts|length }}"></td>
+    <td class="text-center">{% if d %}<input form="{{ fid }}" class="form-check-input" type="checkbox" name="active" {{ 'checked' if d.active }}>{% endif %}</td>
+    <td class="text-nowrap"><form id="{{ fid }}" method="post" action="/settings/dept" class="d-inline"><input type="hidden" name="_csrf" value="{{ csrf }}">{% if d %}<input type="hidden" name="id" value="{{ d.id }}">{% endif %}
+      <button class="btn btn-sm btn-primary">{{ '保存' if d else '追加' }}</button>
+      {% if d %}<button class="btn btn-sm btn-outline-danger" formaction="/settings/dept/{{ d.id }}/delete" data-confirm="{{ d.name }} を削除（またはデータがあれば無効化）しますか？">削除</button>{% endif %}</form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+{% elif tab == 'beds' %}
+<p class="small text-muted">病棟再編・休床などで病床数が変わったら、適用開始月と新しい病床数を登録します。過去の稼働率はその月時点の病床数で正しく計算されます。履歴の無い月は「基本病床数」を使います。</p>
+<div class="row g-3">
+  <div class="col-lg-7"><table class="table table-sm stat">
+    <thead><tr><th class="l">対象</th><th>適用開始月</th><th>病床数</th><th class="l">メモ</th><th></th></tr></thead>
+    <tbody>{% for h in hist %}<tr>
+      <td class="l">{{ ('病棟: ' ~ store.ward_by_id[h.ref_id].name) if h.kind == 'ward' and h.ref_id in store.ward_by_id else ('診療科: ' ~ store.dept_by_id[h.ref_id].name if h.ref_id in store.dept_by_id else '?') }}</td>
+      <td>{{ h.effective_from }}</td><td>{{ h.beds }}</td><td class="l">{{ h.note or '' }}</td>
+      <td><form method="post" action="/settings/beds" onsubmit="return confirm('削除しますか？')"><input type="hidden" name="_csrf" value="{{ csrf }}"><button name="delete" value="{{ h.id }}" class="btn btn-sm btn-outline-danger py-0">削除</button></form></td>
+    </tr>{% else %}<tr><td colspan="5" class="text-muted l">履歴はありません</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="col-lg-5"><form method="post" action="/settings/beds" class="card"><div class="card-body">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <div class="mb-2"><label class="form-label small">対象</label><select name="target" class="form-select form-select-sm">
+      <optgroup label="病棟">{% for w in store.wards %}<option value="ward-{{ w.id }}">{{ w.name }}</option>{% endfor %}</optgroup>
+      <optgroup label="診療科（配分病床）">{% for d in store.depts if d.has_inpatient %}<option value="dept-{{ d.id }}">{{ d.name }}</option>{% endfor %}</optgroup></select></div>
+    <div class="row g-2"><div class="col"><label class="form-label small">適用開始月</label><input type="month" name="effective_from" class="form-control form-control-sm" required></div>
+      <div class="col"><label class="form-label small">病床数</label><input name="beds" class="form-control form-control-sm" required></div></div>
+    <div class="my-2"><label class="form-label small">メモ</label><input name="note" class="form-control form-control-sm" placeholder="例：地域包括ケア病棟へ転換"></div>
+    <button class="btn btn-sm btn-primary">追加</button>
+  </div></form></div>
+</div>
+
+{% elif tab == 'targets' %}
+<form class="d-flex gap-2 align-items-center mb-2" method="get"><input type="hidden" name="tab" value="targets">
+  <label class="small">年度</label><input type="number" name="fy" value="{{ fy }}" class="form-control form-control-sm" style="width:7rem"><button class="btn btn-sm btn-outline-secondary">切替</button></form>
+<form method="post" action="/settings/targets">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="fy" value="{{ fy }}">
+  <div class="card mb-3"><div class="card-header">{{ fy }}年度 事業計画目標（空欄は目標なし）</div><div class="table-wrap">
+  <table class="table table-sm stat mb-0">
+    <thead><tr><th class="l">対象</th><th>病床稼働率（%以上）</th><th>平均在院日数 上限（日）</th><th>新入院 年間（人）</th><th>外来 年間（人）</th><th>外来 1日平均（人）</th></tr></thead>
+    <tbody>
+    {% for scope, rid, label in target_rows %}
+    <tr><td class="l">{{ label }}</td>
+      {% for m in ['occupancy', 'alos_max', 'admissions', 'op_patients', 'op_daily'] %}
+      {% set ok = not ((m in ('op_patients', 'op_daily')) and scope == 'ward') %}
+      <td>{% if ok %}<input name="t|{{ m }}|{{ scope }}|{{ rid }}|0" class="form-control form-control-sm text-end" value="{{ '%g'|format(tg[(m, scope, rid, 0)]) if (m, scope, rid, 0) in tg else '' }}">{% endif %}</td>
+      {% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div></div>
+  <div class="card mb-3"><div class="card-header">月別：外来患者数の目標（上書き）</div><div class="table-wrap">
+    <table class="table table-sm stat mb-0">
+      <thead><tr><th class="l"></th>{% for m in months %}<th>{{ m[5:]|int }}月</th>{% endfor %}</tr></thead>
+      <tbody>
+        <tr><td class="l">外来目標（人）</td>{% for m in months %}{% set mo = m[5:]|int %}<td><input name="t|op_patients|hospital|0|{{ mo }}" class="form-control form-control-sm text-end" style="min-width:5rem" value="{{ '%g'|format(tg[('op_patients','hospital',0,mo)]) if ('op_patients','hospital',0,mo) in tg else '' }}"></td>{% endfor %}</tr>
+        <tr><td class="l">外来診療日数（カレンダー）</td>{% for m in months %}<td class="text-muted">{{ store.clinic_days_in(m) }}</td>{% endfor %}</tr>
+      </tbody>
+    </table></div>
+    <div class="card-footer small text-muted">外来の月目標は「月別の上書き」＞「1日平均目標 × 外来診療日数」＞「年間目標を外来診療日数で按分」の順で決まります。診療日数は「運用・集計ルール」の曜日・祝日・休診日と、日報での個別変更から計算します。</div>
+  </div>
+  <div class="d-flex gap-2 align-items-center">
+    <button class="btn btn-primary btn-sm">保存</button>
+    <span class="small ms-3">前年度から複写：</span>
+    <button class="btn btn-sm btn-outline-secondary" name="copy_from" value="{{ fy - 1 }}" onclick="return confirm('この画面の入力を保存した上で、{{ fy - 1 }}年度の目標のうち未入力の項目を複写します')">{{ fy - 1 }}年度の目標を複写</button>
+  </div>
+</form>
+
+{% elif tab == 'custom' %}
+<p class="small text-muted">手術件数・紹介状数・リハ単位数・検査件数など、病院独自の月次指標を追加できます。月次入力画面に入力欄が出て、月報（その他の指標）と CSV に反映されます。</p>
+<div class="table-wrap"><table class="table table-sm stat">
+  <thead><tr><th class="l">指標名</th><th>単位</th><th>対象</th><th>年度累計の集計</th><th>小数桁</th><th>良い方向</th><th>並び順</th><th>有効</th><th></th></tr></thead>
+  <tbody>
+  {% for m in store.custom_metrics + [none] %}{% set fid = 'cf' ~ (m.id if m else 'new') %}
+  <tr class="{{ 'table-primary' if not m }}">
+    <td class="l"><input form="{{ fid }}" name="name" class="form-control form-control-sm" value="{{ m.name if m }}" placeholder="{{ '＋ 新しい指標' if not m }}"></td>
+    <td><input form="{{ fid }}" name="unit" class="form-control form-control-sm" style="width:5rem" value="{{ m.unit if m }}"></td>
+    <td><select form="{{ fid }}" name="scope" class="form-select form-select-sm">{% for k, l in [('hospital','病院全体'),('dept','診療科ごと'),('ward','病棟ごと')] %}<option value="{{ k }}" {{ 'selected' if m and m.scope == k }}>{{ l }}</option>{% endfor %}</select></td>
+    <td><select form="{{ fid }}" name="agg" class="form-select form-select-sm">{% for k, l in [('sum','合計'),('avg','平均'),('last','最終月')] %}<option value="{{ k }}" {{ 'selected' if m and m.agg == k }}>{{ l }}</option>{% endfor %}</select></td>
+    <td><input form="{{ fid }}" name="decimals" class="form-control form-control-sm text-end" style="width:4rem" value="{{ m.decimals if m else 0 }}"></td>
+    <td><select form="{{ fid }}" name="direction" class="form-select form-select-sm">{% for k, l in [('up','多い方が良い'),('down','少ない方が良い'),('none','どちらでもない')] %}<option value="{{ k }}" {{ 'selected' if m and m.direction == k }}>{{ l }}</option>{% endfor %}</select></td>
+    <td><input form="{{ fid }}" name="sort" class="form-control form-control-sm text-end" style="width:4rem" value="{{ m.sort if m else store.custom_metrics|length }}"></td>
+    <td class="text-center">{% if m %}<input form="{{ fid }}" type="checkbox" class="form-check-input" name="active" {{ 'checked' if m.active }}>{% endif %}</td>
+    <td class="text-nowrap"><form id="{{ fid }}" method="post" action="/settings/custom" class="d-inline"><input type="hidden" name="_csrf" value="{{ csrf }}">{% if m %}<input type="hidden" name="id" value="{{ m.id }}">{% endif %}
+      <button class="btn btn-sm btn-primary">{{ '保存' if m else '追加' }}</button>
+      {% if m %}<button class="btn btn-sm btn-outline-danger" name="delete" value="{{ m.id }}" onclick="return confirm('指標と入力済みの値を削除しますか？')">削除</button>{% endif %}</form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+{% elif tab == 'users' %}
+{% if mode == 'local' %}<div class="alert alert-info small">ローカルモードではログインは使われません。ここで作成したユーザーはサーバーモードで有効になります。</div>{% endif %}
+<p class="small text-muted">管理者：全機能／入力担当：月次入力・CSV取込／閲覧のみ：月報・分析の閲覧とPDF出力。</p>
+<div class="table-wrap"><table class="table table-sm stat" style="max-width:1100px">
+  <thead><tr><th class="l">ユーザー名</th><th class="l">表示名</th><th>権限</th><th>有効</th><th class="l">パスワード（変更時のみ）</th><th></th></tr></thead>
+  <tbody>
+  {% for u in users + [none] %}{% set fid = 'uf' ~ (u.id if u else 'new') %}
+  <tr class="{{ 'table-primary' if not u }}">
+    <td class="l">{% if u %}{{ u.username }}{% else %}<input form="{{ fid }}" name="username" class="form-control form-control-sm" placeholder="＋ 新規ユーザー">{% endif %}</td>
+    <td><input form="{{ fid }}" name="display_name" class="form-control form-control-sm" value="{{ u.display_name or '' if u }}"></td>
+    <td><select form="{{ fid }}" name="role" class="form-select form-select-sm">{% for k, l in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if (u and u.role == k) or (not u and k == 'viewer') }}>{{ l }}</option>{% endfor %}</select></td>
+    <td class="text-center">{% if u %}<input form="{{ fid }}" type="checkbox" class="form-check-input" name="active" {{ 'checked' if u.active }}>{% endif %}</td>
+    <td><input form="{{ fid }}" name="password" type="password" class="form-control form-control-sm" placeholder="8文字以上" autocomplete="new-password"></td>
+    <td class="text-nowrap"><form id="{{ fid }}" method="post" action="/settings/user" class="d-inline"><input type="hidden" name="_csrf" value="{{ csrf }}">{% if u %}<input type="hidden" name="id" value="{{ u.id }}">{% endif %}
+      <button class="btn btn-sm btn-primary">{{ '保存' if u else '追加' }}</button>
+      {% if u %}<button class="btn btn-sm btn-outline-danger" name="delete" value="{{ u.id }}" data-confirm="{{ u.username }} を削除しますか？">削除</button>{% endif %}</form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% endblock %}

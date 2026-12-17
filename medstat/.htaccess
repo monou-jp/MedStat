@@ -1,0 +1,2 @@
+# ソースへの直接アクセスを拒否（CGI 配置時）。static/ だけは static/.htaccess で許可
+Require all denied

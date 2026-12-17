@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "_tables.html" as T %}
+{% block title %}年報 {{ fy }}年度{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>年報 {{ fy }}年度</h1>
+  <select class="form-select form-select-sm w-auto" data-nav-month="/annual/{ym}">
+    {% for f in fys|reverse %}<option value="{{ f }}" {{ 'selected' if f == fy }}>{{ f }}年度</option>{% endfor %}
+  </select>
+  <span class="badge {{ 'text-bg-success' if rep.status == 'published' else 'text-bg-warning' }}">{{ '確定' if rep.status == 'published' else '速報（未確定）' }}</span>
+  <div class="ms-auto d-flex gap-2">
+    {% if user.role == 'admin' %}
+    <form method="post" action="/annual/{{ fy }}/action" onsubmit="return confirm('{{ '年報の確定を解除しますか？' if rep.status == 'published' else fy ~ '年度の年報を確定します。各月の確定解除もできなくなります。' }}')">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-sm {{ 'btn-outline-danger' if rep.status == 'published' else 'btn-success' }}" name="act" value="{{ 'unpublish' if rep.status == 'published' else 'publish' }}">{{ '確定を解除' if rep.status == 'published' else '年報を確定' }}</button>
+    </form>
+    {% endif %}
+    {{ T.pdf_menu('/annual/' ~ fy ~ '/pdf', S.pdf_orient_annual, 'annual', '', '年報PDF') }}
+    <a class="btn btn-sm btn-outline-secondary" href="/annual/{{ fy }}/csv">CSV（Excel）</a>
+  </div>
+</div>
+{% set mlabels = [] %}{% for m in rep.months %}{% set _ = mlabels.append(m[5:]|int ~ '月') %}{% endfor %}
+<div class="mb-2 small">各月の状態：{% for m, st, lbl in rep.month_status %}<a href="/month/{{ m }}" class="badge text-decoration-none {{ 'text-bg-success' if st == 'published' else ('text-bg-info' if st == 'draft' else 'text-bg-warning') }} me-1">{{ m[5:]|int }}月 {{ lbl }}</a>{% endfor %}</div>
+<div class="card mb-3"><div class="card-header">月別推移（病院全体）</div><div class="table-wrap">
+<table class="table table-bordered table-sm stat mb-0">
+  <thead><tr><th class="l">指標</th>{% for l in mlabels %}<th>{{ l }}</th>{% endfor %}<th class="c-cum">年度計／平均</th><th class="c-prev">前年同期</th></tr></thead>
+  <tbody>{% for r in rep.rows %}<tr><td class="l">{{ r.label }}<span class="text-muted">（{{ r.unit }}）</span></td>
+    {% for v in r.vals %}<td>{{ v|fmetric(r.nd) }}</td>{% endfor %}<td class="c-cum fw-semibold">{{ r.total|fmetric(r.nd) }}</td><td class="c-prev">{{ r.prev_total|fmetric(r.nd) }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<div class="card-footer small text-muted">年度計／平均：件数は合計、率や平均在院日数はデータのある月をまとめて再計算した値（月の単純平均ではありません）。</div></div>
+
+<div class="card mb-3"><div class="card-header">病棟別 稼働率／平均在院日数</div><div class="table-wrap">
+<table class="table table-bordered table-sm stat mb-0">
+  <thead><tr><th class="l">病棟</th>{% for l in mlabels %}<th>{{ l }}</th>{% endfor %}<th class="c-cum">年度</th><th class="c-tgt">目標</th></tr></thead>
+  <tbody>{% for w in rep.ward_rows %}
+    <tr><td class="l">{{ w.name }} 稼働率</td>{% for v in w.occ %}<td class="{{ 'text-danger' if (w.target is not none and v is not none and v < w.target) }}">{{ v|fpct }}</td>{% endfor %}<td class="c-cum fw-semibold">{{ w.occ_total|fpct }}</td><td class="c-tgt">{{ w.target|fpct }}</td></tr>
+    <tr><td class="l text-muted">　平均在院日数</td>{% for v in w.alos %}<td class="text-muted">{{ v|fnum }}</td>{% endfor %}<td class="c-cum">{{ w.alos_total|fnum }}</td><td class="c-tgt"></td></tr>
+  {% endfor %}</tbody>
+</table></div><div class="card-footer small text-muted">赤字は目標未達の月。</div></div>
+
+<div class="card mb-3"><div class="card-header">診療科別 新入院・外来患者数</div><div class="table-wrap">
+<table class="table table-bordered table-sm stat mb-0">
+  <thead><tr><th class="l">診療科</th>{% for l in mlabels %}<th>{{ l }}</th>{% endfor %}<th class="c-cum">年度計</th><th class="c-prev">前年同期</th></tr></thead>
+  <tbody>{% for d in rep.dept_rows %}
+    <tr><td class="l">{{ d.name }} 新入院</td>{% for v in d.adm %}<td>{{ v|fint }}</td>{% endfor %}<td class="c-cum fw-semibold">{{ d.adm_total|fint }}</td><td class="c-prev">{{ d.adm_prev|fint }}</td></tr>
+    <tr><td class="l text-muted">　外来</td>{% for v in d.op %}<td>{{ v|fint }}</td>{% endfor %}<td class="c-cum fw-semibold">{{ d.op_total|fint }}</td><td class="c-prev">{{ d.op_prev|fint }}</td></tr>
+  {% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

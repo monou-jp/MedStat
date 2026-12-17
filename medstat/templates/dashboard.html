@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% import "_tables.html" as T %}
+{% block title %}ダッシュボード{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>ダッシュボード</h1>
+  <select class="form-select form-select-sm w-auto" data-nav-month="/?ym=">
+    {% for m in months|reverse %}<option value="{{ m }}" {{ 'selected' if m == ym }}>{{ m|ymlabel }}</option>{% endfor %}
+  </select>
+  <span class="badge {{ 'text-bg-success' if rep.status == 'published' else ('text-bg-info' if rep.status == 'draft' else 'text-bg-warning') }}">{{ rep.status_label }}{% if rep.partial %} {{ rep.days }}/{{ rep.month_days }}日{% endif %}</span>
+  <div class="ms-auto d-flex gap-2">
+    <a class="btn btn-sm btn-outline-primary" href="/report/{{ ym }}">月報を見る</a>
+    <a class="btn btn-sm btn-primary" href="/report/{{ ym }}/pdf" target="_blank">月報PDF</a>
+  </div>
+</div>
+
+
+{% if missing %}
+<div class="alert alert-warning py-2 d-flex flex-wrap align-items-center gap-2">
+  <b>日報の未入力：{{ missing|length }}日</b>
+  {% for d in missing[:10] %}<a href="/daily/{{ d }}/{{ d }}">{{ d|shortdate }}</a>{% endfor %}{% if missing|length > 10 %}…{% endif %}
+  <a class="btn btn-sm btn-warning ms-auto" href="/daily">まとめて入力</a>
+</div>
+{% endif %}
+{% if last_day %}{% set t = last_day.total %}
+<div class="row g-3 mb-3">
+  <div class="col-xl-5"><div class="card h-100"><div class="card-header d-flex">最新の日報：{{ last_day.label }}<a class="ms-auto small fw-normal" href="/day/{{ last_day.date }}">日報を見る</a></div>
+    <div class="table-wrap"><table class="table table-sm stat mb-0">
+      <thead><tr><th class="l">病棟</th><th>病床</th><th>在院</th><th>空床</th><th>入院</th><th>退院</th><th>当日稼働率</th><th class="c-cum">当月稼働率</th></tr></thead>
+      <tbody>{% for r in last_day.wards + [dict(t, name='合計')] %}<tr class="{{ 'total' if loop.last }}"><td class="l">{{ r.name }}</td><td>{{ r.beds|fint }}</td><td class="fw-bold">{{ r.census|fint }}</td><td>{{ r.vacant|fint }}</td><td>{{ r.admissions|fint }}</td><td>{{ r.discharges|fint }}</td><td>{{ r.occ_day|fpct }}</td><td class="c-cum">{{ r.mtd_occ|fpct }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <div class="card-footer small text-muted">外来 {{ last_day.op_total.total|fint }}人（当月1日平均 {{ last_day.op_total.mtd_daily|fnum }}）／救急車 {{ last_day.op_total.ambulance|fint }}件</div>
+  </div></div>
+  <div class="col-xl-7"><div class="card h-100"><div class="card-header">{{ day_chart.ym|ymlabel }}の日別推移（在院患者数・外来患者数）</div><div class="card-body"><div class="chart-box"><canvas id="c-day"></canvas></div></div></div></div>
+</div>
+{% endif %}
+{% set K = {} %}{% for k in rep.kpis %}{% set _ = K.update({k.name: k}) %}{% endfor %}
+<div class="row g-2 mb-3">
+  {% for name in ['occupancy', 'daily_census', 'admissions', 'alos', 'op_daily', 'first_rate', 'ambulance'] %}
+  {% set k = K.get(name) %}{% if k %}
+  <div class="col-6 col-md-4 col-xl">
+    <div class="kpi">
+      <div class="lbl">{{ k.label }}</div>
+      <div class="val">{{ k.value|fmetric(k.nd) }}<small>{{ k.unit }}</small></div>
+      <div class="sub">前年同月 {{ k.prev_year|fmetric(k.nd) }}
+        {% if k.direction == 'none' %}（{{ k.yoy|fsigned(k.nd) }}）{% else %}{{ T.diff(k.yoy, k.direction == 'up', k.nd, 'pt' if k.unit == '%' else '') }}{% endif %}</div>
+      <div class="sub">年度累計 {{ k.cum|fmetric(k.nd) }}</div>
+    </div>
+  </div>
+  {% endif %}{% endfor %}
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="row g-3">
+      <div class="col-lg-6"><div class="card"><div class="card-header">病床稼働率 年度比較</div><div class="card-body"><div class="chart-box"><canvas id="c-occ"></canvas></div></div></div></div>
+      <div class="col-lg-6"><div class="card"><div class="card-header">1日平均外来患者数 年度比較</div><div class="card-body"><div class="chart-box"><canvas id="c-op"></canvas></div></div></div></div>
+      <div class="col-12"><div class="card"><div class="card-header">病棟別 稼働率（直近24か月）</div><div class="card-body"><div class="chart-box"><canvas id="c-ward"></canvas></div></div></div></div>
+      <div class="col-12"><div class="card"><div class="card-header">病棟別 当月の状況</div><div class="card-body p-0">
+        <div class="table-wrap"><table class="table table-sm stat mb-0">
+          <thead><tr><th class="l">病棟</th><th>病床</th><th>稼働率(月)</th><th class="c-cum">年度累計</th><th class="c-prev">前年同期</th><th class="c-tgt">目標</th><th class="c-tgt">目標差</th><th>平均在院日数</th><th>新入院</th><th>退院</th></tr></thead>
+          <tbody>{% for w in rep.wards %}<tr><td class="l">{{ w.name }} <span class="text-muted small">{{ w.type }}</span></td><td>{{ w.beds }}</td><td>{{ w.occ|fpct }}</td><td class="c-cum">{{ w.cum_occ|fpct }}</td><td class="c-prev">{{ w.prev_occ|fpct }}</td><td class="c-tgt">{{ w.target_occ|fpct }}</td><td class="c-tgt">{{ T.diff(w.target_diff) }}</td><td>{{ w.alos|fnum }}</td><td>{{ w.admissions|fint }}</td><td>{{ w.discharges|fint }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+      </div></div></div>
+    </div>
+  </div>
+  <div class="col-xl-4">
+    <div class="card mb-3"><div class="card-header d-flex">自動所見 <span class="ms-auto small text-muted fw-normal">{{ findings|length }}件</span></div>
+      <div class="card-body py-1" style="max-height:640px;overflow:auto">{{ T.findings_list(findings) }}</div>
+      <div class="card-footer small text-muted">季節調整後の管理図（z値）、連続ルール、12か月回帰、目標と着地予測から自動判定。<a href="/help#analysis">判定方法</a></div>
+    </div>
+    {% if checks %}
+    <div class="card"><div class="card-header">入力チェック（{{ ym|ymlabel }}）</div><ul class="list-group list-group-flush small">
+      {% for lvl, m in checks %}<li class="list-group-item"><span class="badge {{ 'text-bg-danger' if lvl == 'error' else ('text-bg-warning' if lvl == 'warn' else 'text-bg-light') }} me-1">{{ {'error':'エラー','warn':'確認','info':'情報'}[lvl] }}</span>{{ m }}</li>{% endfor %}
+    </ul></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  const P = window.MS_PALETTE;
+  function overlay(ch){ return ch.overlay.map((o,i)=>({label:o.fy+'年度', data:o.vals, borderColor:P[i], backgroundColor:P[i], borderWidth:i===0?3:1.5, borderDash:i===0?[]:[5,4], pointRadius:i===0?3:0, tension:.2})); }
+  const occ = {{ ch_occ|tojson_safe }};
+  const ds = overlay(occ);
+  {% set t = rep.ip_total.target_occ %}
+  {% if t is not none %}ds.push({label:'目標 {{ t }}%', data: occ.month_labels.map(()=> {{ t }}), borderColor:'#b3261e', borderDash:[3,3], borderWidth:1, pointRadius:0});{% endif %}
+  msChart('c-occ', {type:'line', data:{labels:occ.month_labels, datasets:ds}, options:{scales:{y:{ticks:{callback:v=>v+'%'}}}}});
+  const op = {{ ch_op|tojson_safe }};
+  msChart('c-op', {type:'line', data:{labels:op.month_labels, datasets:overlay(op)}});
+  {% if day_chart %}
+  const dc = {{ day_chart|tojson_safe }};
+  msChart('c-day', {type:'bar', data:{labels: dc.labels.map(x => x+'日'), datasets:[
+    {type:'line', label:'在院患者数', data: dc.census, borderColor:P[0], backgroundColor:P[0], borderWidth:2.5, pointRadius:2, yAxisID:'y'},
+    {type:'line', label:'病床数', data: dc.labels.map(()=>dc.beds), borderColor:'#b3261e', borderDash:[4,3], borderWidth:1, pointRadius:0, yAxisID:'y'},
+    {type:'bar', label:'外来患者数', data: dc.op, backgroundColor:'rgba(208,115,27,.35)', yAxisID:'y2'}]},
+    options:{scales:{y:{position:'left', title:{display:true,text:'在院'}}, y2:{position:'right', grid:{drawOnChartArea:false}, title:{display:true,text:'外来'}}}}});
+  {% endif %}
+  const wt = {{ ward_trend|tojson_safe }};
+  const labels = {{ trend|map('shortym')|list|tojson_safe }};
+  msChart('c-ward', {type:'line', data:{labels:labels, datasets: wt.map((w,i)=>({label:w.name, data:w.vals.map(v=>v===null?null:Math.round(v*10)/10), borderColor:P[i], backgroundColor:P[i], borderWidth:2, pointRadius:2, tension:.2}))}, options:{scales:{y:{ticks:{callback:v=>v+'%'}}}}});
+})();
+</script>
+{% endblock %}

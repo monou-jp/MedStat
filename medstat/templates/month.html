@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}月次締め {{ ym|ymlabel }}{% endblock %}
+{% block content %}
+{% set mode = store.mode %}{% set is_admin = user.role == 'admin' %}{% set can_edit = user.role in ('admin','editor') %}
+<div class="page-head">
+  <h1>月次締め {{ ym|ymlabel }}</h1>
+  <span class="badge fs-6 {{ {'open':'text-bg-warning','draft':'text-bg-info','published':'text-bg-success'}[status] }}">{{ label }}</span>
+  <input type="month" class="form-control form-control-sm w-auto" value="{{ ym }}" data-nav-month="/month/{ym}">
+  <div class="ms-auto d-flex gap-2">
+    <a class="btn btn-sm btn-outline-primary" href="/report/{{ ym }}">月報を見る</a>
+    <a class="btn btn-sm btn-primary" href="/report/{{ ym }}/pdf" target="_blank">月報PDF</a>
+  </div>
+</div>
+
+<div class="row g-3">
+<div class="col-lg-7">
+  <div class="card mb-3"><div class="card-header">手順</div><div class="card-body">
+  {% if fy_locked %}<div class="alert alert-secondary small">この月を含む年度の年報が確定済みです。変更するには年報の確定解除が必要です。</div>{% endif %}
+  {% if mode == 'monthly' %}
+    <ol class="small mb-3">
+      <li class="{{ 'text-muted' if status != 'open' }}">日報を全日入力する（{{ entered|length }}／{{ entered|length + missing|length }}日 入力済み{% if missing %}、未入力 {{ missing|length }}日{% endif %}）</li>
+      <li class="{{ 'text-muted' if status == 'published' }}"><b>月次締め</b>：日報合計から月報を作成（日報はそのまま残ります）</li>
+      <li class="{{ 'text-muted' if status == 'published' }}">レセプト等との突合で月報を修正（在院延数・入退院・外来数・月末在院数）</li>
+      <li><b>確定公開</b>：月報・年報・翌月日報の繰越と累計にこの値を使います</li>
+    </ol>
+    <div class="d-flex flex-wrap gap-2">
+    {% if status == 'open' and has_daily and can_edit and not fy_locked %}
+      <form method="post" action="/month/{{ ym }}/action" onsubmit="return confirm('月次締めを行います。以降この月の日報は編集できなくなります（修正は月報で行います）。')">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">{% if missing %}<input type="hidden" name="force" value="1">{% endif %}<button class="btn btn-primary" name="act" value="close" {% if missing %}onclick="return confirm('未入力の日が {{ missing|length }}日あります。それでも締めますか？（未入力日は0として扱われます）')"{% endif %}>月次締め（月報を作成して修正へ）</button></form>
+    {% endif %}
+    {% if status == 'open' and not has_daily %}
+      <a class="btn btn-outline-primary" href="/month/{{ ym }}/edit">月報を直接入力（過去データ移行など）</a>
+    {% endif %}
+    {% if status == 'draft' %}
+      <a class="btn btn-primary" href="/month/{{ ym }}/edit">月報を修正する</a>
+      {% if has_daily and can_edit %}
+      <form method="post" action="/month/{{ ym }}/action" onsubmit="return confirm('修正を破棄して日報合計で作り直しますか？')"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-outline-warning" name="act" value="rebuild">日報合計で作り直す</button></form>
+      <form method="post" action="/month/{{ ym }}/action" onsubmit="return confirm('月報を破棄して日報入力中に戻しますか？')"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-outline-danger" name="act" value="discard">締めを取り消す</button></form>
+      {% endif %}
+    {% endif %}
+    {% if status in ('open', 'draft') and is_admin and not fy_locked and (has_daily or has_monthly) %}
+      <form method="post" action="/month/{{ ym }}/action" onsubmit="return confirm('{{ ym|ymlabel }} を確定公開します。{{ '締めずに確定する場合は日報合計がそのまま月報になります。' if status == 'open' else '' }}')"><input type="hidden" name="_csrf" value="{{ csrf }}">{% if missing and has_daily %}<input type="hidden" name="force" value="1">{% endif %}<button class="btn btn-success" name="act" value="publish" {% if missing and has_daily %}onclick="return confirm('未入力の日が {{ missing|length }}日あります。それでも確定しますか？')"{% endif %}>確定公開</button></form>
+    {% endif %}
+  {% else %}
+    <ol class="small mb-3">
+      <li>日報を全日入力する（{{ entered|length }}／{{ entered|length + missing|length }}日 入力済み{% if missing %}、未入力 {{ missing|length }}日{% endif %}）</li>
+      <li>レセプト等で違いが見つかったら<b>日報を修正</b>する（月報・年報は自動で追従）</li>
+      <li><b>確定</b>：この月の日報を編集不可にして公開</li>
+    </ol>
+    {% if status != 'published' and not has_daily %}<a class="btn btn-outline-primary mb-2" href="/month/{{ ym }}/edit">月報を直接入力（過去データ移行など）</a>{% endif %}
+    {% if status != 'published' and is_admin and not fy_locked %}
+      <form method="post" action="/month/{{ ym }}/action" onsubmit="return confirm('{{ ym|ymlabel }} を確定します。')"><input type="hidden" name="_csrf" value="{{ csrf }}">{% if missing and has_daily %}<input type="hidden" name="force" value="1">{% endif %}<button class="btn btn-success" name="act" value="publish" {% if missing and has_daily %}onclick="return confirm('未入力の日が {{ missing|length }}日あります。それでも確定しますか？')"{% endif %}>確定</button></form>
+    {% endif %}
+  {% endif %}
+    {% if status == 'published' and is_admin and not fy_locked %}
+      <form method="post" action="/month/{{ ym }}/action" class="mt-2" onsubmit="return confirm('確定を解除しますか？')"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-outline-danger btn-sm" name="act" value="unpublish">確定を解除</button></form>
+    {% endif %}
+    {% if status == 'published' %}<div class="small text-muted mt-2">確定：{{ mi.published_at.strftime('%Y-%m-%d %H:%M') if mi and mi.published_at else '' }} {{ mi.published_by or '' if mi }}</div>{% endif %}
+  </div></div>
+
+  {% if diff %}
+  <div class="card mb-3"><div class="card-header">日報合計と月報（修正値）の差</div><div class="table-wrap">
+    <table class="table table-sm stat mb-0"><thead><tr><th class="l">区分</th><th class="l">項目</th><th>日報合計</th><th>月報</th><th>差</th></tr></thead>
+    <tbody>{% for who, f, a, b, dlt in diff %}<tr><td class="l">{{ who }}</td><td class="l">{{ f }}</td><td>{{ a|fint }}</td><td>{{ b|fint }}</td><td class="{{ 'text-danger' if dlt < 0 else 'text-primary' }} fw-bold">{{ '%+d'|format(dlt) }}</td></tr>{% endfor %}</tbody></table>
+  </div></div>
+  {% elif status in ('draft','published') and has_daily %}
+  <div class="alert alert-light border small">日報合計と月報に差はありません。</div>
+  {% endif %}
+</div>
+<div class="col-lg-5">
+  {% if missing %}<div class="card mb-3 border-warning"><div class="card-header">未入力の日</div><div class="card-body small">
+    {% for d in missing %}<a class="me-2" href="/daily/{{ d }}/{{ d }}">{{ d|shortdate }}</a>{% endfor %}</div></div>{% endif %}
+  {% if checks %}
+  <div class="card mb-3"><div class="card-header">チェック</div><ul class="list-group list-group-flush small">
+    {% for lvl, m in checks %}<li class="list-group-item py-1"><span class="badge {{ 'text-bg-danger' if lvl == 'error' else ('text-bg-warning' if lvl == 'warn' else 'text-bg-light') }} me-1">{{ {'error':'エラー','warn':'確認','info':'情報'}[lvl] }}</span>{{ m }}</li>{% endfor %}
+  </ul></div>
+  {% endif %}
+  <form method="post" action="/month/{{ ym }}/action" class="card"><div class="card-header">月報の備考・独自指標</div><div class="card-body">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <fieldset {{ 'disabled' if status == 'published' or not can_edit }}>
+    <label class="form-label small">備考（月報に印字）</label>
+    <input class="form-control form-control-sm mb-2" name="note" value="{{ mi.note if mi and mi.note else '' }}">
+    {% for m in cms %}{% for rid, rname in custom_refs[m.id] %}
+      {% set v = cv.get((m.id, rid)) %}{% set pv = cvp.get((m.id, rid)) %}
+      <label class="form-label small mb-0">{{ m.name }}{% if m.scope != 'hospital' %}／{{ rname }}{% endif %}{% if m.unit %}（{{ m.unit }}）{% endif %}</label>
+      <input class="form-control form-control-sm text-end mb-1" name="cv-{{ m.id }}-{{ rid }}" value="{{ '' if v is none else ('%g'|format(v)) }}" placeholder="{{ '' if pv is none else ('前月 %g'|format(pv)) }}">
+    {% endfor %}{% endfor %}
+    <button class="btn btn-sm btn-primary mt-2" name="act" value="extras">保存</button>
+    </fieldset>
+  </div></form>
+</div>
+</div>
+{% endblock %}

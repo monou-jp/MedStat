@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% import "_tables.html" as T %}
+{% block title %}月報 {{ ym|ymlabel }}{% endblock %}
+{% block content %}
+<div class="page-head d-print-none">
+  <h1>月報 {{ ym|ymlabel }}</h1>
+  <span class="badge {{ 'text-bg-success' if rep.status == 'published' else ('text-bg-info' if rep.status == 'draft' else 'text-bg-warning') }}">{{ rep.status_label }}{% if rep.partial %}（{{ rep.days }}/{{ rep.month_days }}日分）{% endif %}</span>
+  <select class="form-select form-select-sm w-auto" data-nav-month="/report/{ym}">
+    {% for m in months|reverse %}<option value="{{ m }}" {{ 'selected' if m == ym }}>{{ m|ymlabel }}</option>{% endfor %}
+  </select>
+  <a class="btn btn-sm btn-outline-secondary" href="/report/{{ add_months(ym, -1) }}">‹ 前月</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/report/{{ add_months(ym, 1) }}">翌月 ›</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/month/{{ ym }}">月次締め</a>
+  <div class="ms-auto d-flex gap-2">
+    {{ T.pdf_menu('/report/' ~ ym ~ '/pdf', S.pdf_orient_monthly, 'monthly', S.pdf_pages, '月報PDF') }}
+  </div>
+</div>
+<h2 class="h5 text-center d-none d-print-block">{{ rep.hospital }} {{ rep.title }}　診療月: {{ ym|ymlabel }}</h2>
+
+{% if not rep.has_ip and not rep.has_op %}
+<div class="alert alert-warning">この月のデータはまだありません。<a href="/daily">日報入力</a>、<a href="/month/{{ ym }}/edit">月報の直接入力</a>または<a href="/data">CSV取込</a>から登録してください。</div>
+{% endif %}
+
+<ul class="nav nav-tabs mb-3 d-print-none" role="tablist">
+  <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#t-ip">入院</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-op">外来</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-mv">患者動態</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-kpi">主要指標・所見</button></li>
+  {% if rep.custom_rows %}<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-cu">その他の指標</button></li>{% endif %}
+</ul>
+<div class="tab-content">
+  <div class="tab-pane fade show active" id="t-ip">
+    <h3 class="h6 fw-bold">【診療科別入院患者数】</h3>
+    {{ T.ip_tables(rep) }}
+    <p class="small text-muted">稼働率 ＝ {{ rep.basis_label }} ÷（病床数 × 日数）。当月 {{ rep.days }}日{% if rep.partial %}（日報入力済み分）{% endif %}／年度累計 {{ rep.cum_days }}日。集計ルール：{{ rep.rules|join('／') }}</p>
+  </div>
+  <div class="tab-pane fade" id="t-op">
+    <h3 class="h6 fw-bold">【診療科別外来患者数】</h3>
+    {{ T.op_tables(rep) }}
+  </div>
+  <div class="tab-pane fade" id="t-mv">
+    <h3 class="h6 fw-bold">【病棟別 患者動態】</h3>
+    {{ T.move_table('病棟', rep.move_wards, rep.move_total, rep.has_newborn) }}
+    <h3 class="h6 fw-bold">【診療科別 患者動態】</h3>
+    {{ T.move_table('診療科', rep.move_depts, rep.move_total, rep.has_newborn) }}
+    <h3 class="h6 fw-bold">【病棟 × 診療科（新入院／退院／在院患者数）】</h3>
+    <div class="table-wrap"><table class="table table-bordered table-sm stat">
+      <thead><tr><th class="l">診療科</th>{% for w in rep.cross_wards %}<th>{{ w }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for name, cells in rep.cross %}<tr><td class="l">{{ name }}</td>
+        {% for c in cells %}<td>{% if c %}{{ c.admissions }} ／ {{ c.discharges }} ／ <b>{{ c.patient_days|fint }}</b>{% else %}<span class="text-muted">-</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table></div>
+  </div>
+  <div class="tab-pane fade" id="t-kpi">
+    <div class="row g-3">
+      <div class="col-xl-7">{{ T.kpi_table(rep) }}</div>
+      <div class="col-xl-5"><div class="card"><div class="card-header">自動所見</div><div class="card-body py-1">{{ T.findings_list(findings) }}</div></div></div>
+    </div>
+  </div>
+  {% if rep.custom_rows %}
+  <div class="tab-pane fade" id="t-cu">
+    <table class="table table-bordered table-sm stat" style="max-width:900px">
+      <thead><tr><th class="l">指標</th><th class="l">対象</th><th>当月</th><th>前年同月</th><th class="c-cum">年度累計</th><th class="c-prev">前年同期</th></tr></thead>
+      <tbody>{% for r in rep.custom_rows %}<tr><td class="l">{{ r.metric.name }}{% if r.metric.unit %}（{{ r.metric.unit }}）{% endif %}</td><td class="l">{{ r.ref }}</td>
+        <td>{{ r.value|fmetric(r.metric.decimals) }}</td><td>{{ r.prev_year|fmetric(r.metric.decimals) }}</td><td class="c-cum">{{ r.cum|fmetric(r.metric.decimals) }}</td><td class="c-prev">{{ r.prev_cum|fmetric(r.metric.decimals) }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% if rep.note %}<div class="alert alert-light border mt-3"><b>備考：</b>{{ rep.note }}</div>{% endif %}
+{% endblock %}

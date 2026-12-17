@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: セキュリティ上の問題の報告（非公開）
+    url: https://github.com/monou-jp/MedStat/security/advisories/new
+    about: 脆弱性は公開の Issue ではなく、こちらから報告してください。
+  - name: 商用ライセンスについて
+    url: https://github.com/monou-jp/MedStat/blob/main/COMMERCIAL-LICENSE.md
+    about: AGPL 以外の条件での利用をご希望の場合

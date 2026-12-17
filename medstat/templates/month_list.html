@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}月次締め{% endblock %}
+{% block content %}
+{% set mode = store.mode %}
+<div class="page-head"><h1>月次締め・確定</h1></div>
+<div class="alert alert-light border small">
+  {% if mode == 'monthly' %}
+  <b>運用：月報で修正して確定（翌月以降の基準にする）</b>　日報入力中（速報）→ <b>月次締め</b>（日報合計から月報を作成）→ レセ等で月報を修正 → <b>確定公開</b>。
+  確定した月報の値（月末在院数を含む）が、翌月の日報の繰越・年度累計の基準になります。日報そのものは修正されずに残ります。
+  {% else %}
+  <b>運用：日報を常に正とする</b>　月報・年報は常に日報の合計です。修正は日報を直してください。月末に<b>確定</b>すると、その月の日報は編集できなくなります。
+  {% endif %}
+  <a href="/settings?tab=rules">運用の切替</a>
+</div>
+<div class="table-wrap"><table class="table table-sm stat bg-white" style="max-width:1100px">
+  <thead><tr><th class="l">年月</th><th class="l">状態</th><th>日報入力</th><th class="l">月報の値</th><th class="l">確定日時</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr><td class="l"><a href="/month/{{ r.ym }}">{{ r.ym|ymlabel }}</a></td>
+    <td class="l"><span class="badge {{ {'open':'text-bg-warning','draft':'text-bg-info','published':'text-bg-success'}[r.status] }}">{{ r.label }}</span></td>
+    <td>{% if r.has_daily %}{{ r.cover }}／{{ r.days }}日{% else %}<span class="text-muted">-</span>{% endif %}</td>
+    <td class="l">{{ '月報（修正値）' if r.source == 'monthly' and r.has_daily else ('月報（移行データ）' if r.source == 'monthly' else ('日報合計' if r.source == 'daily' else '-')) }}</td>
+    <td class="l">{{ r.published_at.strftime('%Y-%m-%d %H:%M') if r.published_at else '' }}</td>
+    <td class="text-nowrap"><a class="btn btn-sm btn-outline-primary py-0" href="/month/{{ r.ym }}">開く</a> <a class="btn btn-sm btn-outline-secondary py-0" href="/report/{{ r.ym }}">月報</a></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}

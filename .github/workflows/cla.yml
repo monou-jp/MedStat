@@ -1,0 +1,25 @@
+# プルリクエストの説明欄で CLA（CLA.md）への同意のチェックが入っているかを確認する
+name: CLA
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  cla:
+    runs-on: ubuntu-latest
+    steps:
+      - name: CLA への同意を確認
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_USER: ${{ github.event.pull_request.user.login }}
+        run: |
+          if printf '%s' "$PR_BODY" | grep -Eq -- '-[[:space:]]*\[[xX]\][[:space:]]*CLA\.md（コントリビューター・ライセンス契約）を読み、この貢献について同意します'; then
+            echo "CLA に同意済み: $PR_USER"
+          else
+            echo "::error::プルリクエストの説明欄で CLA（CLA.md）への同意のチェックボックスにチェックを入れてください。"
+            exit 1
+          fi

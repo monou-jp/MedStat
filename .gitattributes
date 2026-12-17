@@ -1,0 +1,20 @@
+* text=auto
+*.py text eol=lf
+*.cgi text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.html text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.md text eol=lf
+*.csv text eol=crlf
+*.ttf binary
+*.ttc binary
+*.db binary
+.htaccess text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.yml text eol=lf
+*.ini text eol=lf
+*.txt text eol=lf
+LICENSE text eol=lf

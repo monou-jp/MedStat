@@ -1,0 +1,44 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ---- 仮想環境 ----
+.venv/
+venv/
+env/
+
+# ---- データ（患者数などの実データ・バックアップは絶対にコミットしない） ----
+data/
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# ---- 出力物 ----
+*.pdf
+*.log
+
+# ---- フォント（ライセンス上、再配布しない。各自 medstat/fonts/ に置く） ----
+medstat/fonts/*
+!medstat/fonts/README.txt
+
+# ---- 秘密情報 ----
+.env
+.env.*
+
+# ---- エディタ・OS ----
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

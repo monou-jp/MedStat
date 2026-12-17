@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><h1>操作ログ（直近500件）</h1></div>
+<div class="table-wrap"><table class="table table-sm stat">
+  <thead><tr><th>日時</th><th>ユーザー</th><th>操作</th><th class="l">内容</th></tr></thead>
+  <tbody>{% for l in logs %}<tr><td>{{ l.ts.strftime('%Y-%m-%d %H:%M:%S') }}</td><td class="l">{{ l.username or '' }}</td><td class="l">{{ l.action }}</td><td class="l text-wrap small">{{ l.detail or '' }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

@@ -1,0 +1,182 @@
+{% macro diff(v, good_up=True, nd=1, unit='pt') -%}
+{%- if v is none -%}<span class="text-muted">-</span>
+{%- else -%}
+<span class="{{ 'up-good' if (v >= 0) == good_up else 'up-bad' }}">{{ '▲' if v > 0 else ('▼' if v < 0 else '±') }} {{ '%+.*f'|format(nd, v) }}{{ unit }}</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro findings_list(items, limit=100) %}
+{% set LJ = {'alert': '要対応', 'warn': '注意', 'good': '好調', 'info': '参考'} %}
+{% for x in items[:limit] %}
+<div class="finding">
+  <div><span class="badge badge-lvl lvl-{{ x.level }}">{{ LJ[x.level] }}</span></div>
+  <div><div class="who">{{ x.who }}・{{ x.metric }} <span class="text-muted fw-normal">［{{ x.kind }}］</span></div><div class="msg">{{ x.msg }}</div></div>
+</div>
+{% else %}
+<div class="text-muted small p-2">特記事項はありません。</div>
+{% endfor %}
+{% endmacro %}
+
+{% macro ip_tables(rep) %}
+{% set has_base = rep.base is not none %}
+<div class="table-wrap mb-3">
+<table class="table table-bordered table-sm stat mb-1">
+  <thead><tr>
+    <th>診療科名</th>
+    {% for w in rep.wards %}<th>{{ w.name }}{% if w.type != '一般' %}<br><span class="fw-normal">({{ w.type }})</span>{% endif %}</th>{% endfor %}
+    <th>在院<br>患者数</th><th>取扱<br>患者数</th><th>病床数</th><th>稼働率<br>(月次)</th>
+    <th class="c-cum">{{ rep.fy }}年度<br>累積取扱</th><th class="c-prev">前年度同期<br>累積取扱</th>
+    <th class="c-cum">{{ rep.fy }}年度<br>稼働率累積平均</th><th class="c-prev">前年度同期<br>稼働率</th>
+    {% if has_base %}<th class="c-base">{{ rep.baseline_fy }}年度<br>同期累積取扱</th><th class="c-base">{{ rep.baseline_fy }}年度<br>同期稼働率</th>{% endif %}
+    <th>平均<br>在院日数</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rep.dept_rows + [dict(rep.ip_total, name='合計')] %}
+  <tr class="{{ 'total' if loop.last }}">
+    <td class="l">{{ r.name }}</td>
+    {% for v in r.by_ward %}<td class="{{ 'empty' if v is none }}">{{ v|fint if v is not none else '' }}</td>{% endfor %}
+    <td>{{ r.census|fint }}</td><td>{{ r.handled|fint }}</td><td>{{ r.beds|fint }}</td><td>{{ r.occ|fpct }}</td>
+    <td class="c-cum">{{ r.cum_handled|fint }}</td><td class="c-prev">{{ r.prev_handled|fint }}</td>
+    <td class="c-cum">{{ r.cum_occ|fpct }}</td><td class="c-prev">{{ r.prev_occ|fpct }}</td>
+    {% if has_base %}<td class="c-base">{{ r.base_handled|fint }}</td><td class="c-base">{{ r.base_occ|fpct }}</td>{% endif %}
+    <td>{{ r.alos|fnum }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% set cols = rep.wards + [dict(rep.ip_total, name='合計', type='')] %}
+<div class="table-wrap mb-2">
+<table class="table table-bordered table-sm stat">
+  <thead><tr><th class="l">病棟別</th>{% for c in cols %}<th>{{ c.name }}</th>{% endfor %}</tr></thead>
+  <tbody>
+    <tr><td class="l">在院患者数</td>{% for c in cols %}<td>{{ c.census|fint }}</td>{% endfor %}</tr>
+    <tr><td class="l">取扱患者数</td>{% for c in cols %}<td>{{ c.handled|fint }}</td>{% endfor %}</tr>
+    <tr><td class="l">配分病床</td>{% for c in cols %}<td>{{ c.beds|fint }}</td>{% endfor %}</tr>
+    <tr class="c-cum"><td class="l c-cum">稼働率（月次）</td>{% for c in cols %}<td class="c-cum">{{ c.occ|fpct }}</td>{% endfor %}</tr>
+    <tr><td class="l c-cum">取扱患者数（{{ rep.fy }}年度累積）</td>{% for c in cols %}<td class="c-cum">{{ c.cum_handled|fint }}</td>{% endfor %}</tr>
+    <tr><td class="l c-prev">取扱患者数（前年度同期間累積）</td>{% for c in cols %}<td class="c-prev">{{ c.prev_handled|fint }}</td>{% endfor %}</tr>
+    <tr><td class="l c-cum">稼働率（{{ rep.fy }}年度累積平均）</td>{% for c in cols %}<td class="c-cum">{{ c.cum_occ|fpct }}</td>{% endfor %}</tr>
+    <tr><td class="l c-prev">稼働率（前年度同期間累積平均）</td>{% for c in cols %}<td class="c-prev">{{ c.prev_occ|fpct }}</td>{% endfor %}</tr>
+    <tr><td class="l c-tgt">{{ rep.fy }}年度 事業計画目標値（以上）</td>{% for c in cols %}<td class="c-tgt">{{ c.target_occ|fpct }}</td>{% endfor %}</tr>
+    <tr><td class="l c-tgt">目標値と累積平均の比較</td>{% for c in cols %}<td class="c-tgt">{{ diff(c.target_diff) }}</td>{% endfor %}</tr>
+    {% if has_base %}
+    <tr><td class="l c-base">{{ rep.baseline_fy }}年度同期間 累積取扱患者数</td>{% for c in cols %}<td class="c-base">{{ c.base_handled|fint }}</td>{% endfor %}</tr>
+    <tr><td class="l c-base">{{ rep.baseline_fy }}年度同期間 稼働率累積平均</td>{% for c in cols %}<td class="c-base">{{ c.base_occ|fpct }}</td>{% endfor %}</tr>
+    {% endif %}
+    <tr><td class="l">平均在院日数（月次／年度累積）</td>{% for c in cols %}<td>{{ c.alos|fnum }} ／ {{ c.alos_cum|fnum }}</td>{% endfor %}</tr>
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% macro op_tables(rep) %}
+{% set has_base = rep.base is not none %}
+<div class="table-wrap mb-3">
+<table class="table table-bordered table-sm stat">
+  <thead>
+  <tr><th rowspan="2">診療科</th><th colspan="3">時間内</th><th colspan="3">時間外</th><th rowspan="2">救急車<br>〔再掲〕</th><th rowspan="2">入院中<br>他科受診</th>
+      <th rowspan="2">外来合計<br>(月次)</th><th rowspan="2">1日平均</th><th rowspan="2" class="c-cum">{{ rep.fy }}年度<br>累積</th><th rowspan="2" class="c-prev">前年度<br>同期累積</th><th rowspan="2">前年比</th>
+      {% if has_base %}<th rowspan="2" class="c-base">{{ rep.baseline_fy }}年度<br>同期累積</th><th rowspan="2" class="c-base">基準<br>年度比</th>{% endif %}
+      <th rowspan="2">初診率</th></tr>
+  <tr><th>初診</th><th>再診</th><th>計</th><th>初診</th><th>再診</th><th>計</th></tr>
+  </thead>
+  <tbody>
+  {% for r in rep.op_rows + [dict(rep.op_total, name='計')] %}
+  <tr class="{{ 'total' if loop.last }}">
+    <td class="l">{{ r.name }}</td>
+    <td>{{ r.first_in|fint }}</td><td>{{ r.revisit_in|fint }}</td><td>{{ r.in_total|fint }}</td>
+    <td>{{ r.first_out|fint }}</td><td>{{ r.revisit_out|fint }}</td><td>{{ r.out_total|fint }}</td>
+    <td>{{ r.ambulance|fint }}</td><td>{{ r.inpatient_consult|fint }}</td><td class="fw-semibold">{{ r.total|fint }}</td><td>{{ r.daily|fnum }}</td>
+    <td class="c-cum">{{ r.cum|fint }}</td><td class="c-prev">{{ r.prev|fint }}</td><td>{{ r.ratio|fpct }}</td>
+    {% if has_base %}<td class="c-base">{{ r.base|fint }}</td><td class="c-base">{{ r.base_ratio|fpct }}</td>{% endif %}
+    <td>{{ r.first_rate|fpct }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% set s = rep.op_summary %}{% set o = rep.op_total %}
+<div class="table-wrap">
+<table class="table table-bordered table-sm stat" style="max-width:860px">
+  <thead><tr><th class="l">外来サマリー</th><th>当月</th><th class="c-cum">{{ rep.fy }}年度累計</th><th class="c-prev">前年度同期</th>{% if has_base %}<th class="c-base">{{ rep.baseline_fy }}年度同期</th>{% endif %}</tr></thead>
+  <tbody>
+    <tr><td class="l">外来診療日数</td><td>{{ s.op_days }}日</td><td class="c-cum">{{ s.op_days_cum }}日</td><td class="c-prev"></td>{% if has_base %}<td class="c-base"></td>{% endif %}</tr>
+    <tr><td class="l">1日平均外来患者数{% if s.target_daily %}（目標 {{ s.target_daily|fnum }}）{% endif %}</td><td>{{ s.daily|fnum }}</td><td class="c-cum">{{ s.daily_cum|fnum }}</td><td class="c-prev">{{ s.daily_prev|fnum }}</td>{% if has_base %}<td class="c-base">{{ s.daily_base|fnum }}</td>{% endif %}</tr>
+    <tr><td class="l c-tgt">外来患者数 目標{% if s.target_annual %}（年間 {{ s.target_annual|fint }}）{% endif %}</td><td class="c-tgt">{{ o.target_m|fint }}</td><td class="c-tgt">{{ o.target_cum|fint }}</td><td class="c-tgt"></td>{% if has_base %}<td class="c-tgt"></td>{% endif %}</tr>
+    <tr><td class="l c-tgt">目標達成率</td><td class="c-tgt">{{ o.ach_m|fpct }}</td><td class="c-tgt">{{ o.ach_cum|fpct }}</td><td class="c-tgt"></td>{% if has_base %}<td class="c-tgt"></td>{% endif %}</tr>
+    <tr><td class="l">初診率</td><td>{{ s.first_rate|fpct }}</td><td class="c-cum">{{ s.first_rate_cum|fpct }}</td><td class="c-prev">{{ s.first_rate_prev|fpct }}</td>{% if has_base %}<td class="c-base">{{ s.first_rate_base|fpct }}</td>{% endif %}</tr>
+    {% if s.first_vs_prev is defined and s.first_vs_prev is not none %}
+    <tr><td class="l">初診／再診 前年同期比</td><td></td><td class="c-cum">{{ s.first_vs_prev|fpct }} ／ {{ s.revisit_vs_prev|fpct }}</td><td class="c-prev"></td>{% if has_base %}<td class="c-base"></td>{% endif %}</tr>
+    {% endif %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% macro move_table(title, cols, total, newborn=False) %}
+{% set rows = [('入院','admissions','i'),('転科（入）','tin_dept','i'),('転棟（入）','tin_ward','i'),('退院','discharges','i'),('（うち死亡）','deaths','i'),('転科（出）','tout_dept','i'),('転棟（出）','tout_ward','i'),('（同日入退院）','sameday','i'),('在院患者数','patient_days','i'),('取扱患者数','handled','i'),('1日平均在院患者数','daily_census','n'),('平均在院日数（月次）','alos','n'),('平均在院日数（年度累積）','alos_cum','n'),('死亡退院率','death_rate','p')] %}
+{% if newborn %}{% set rows = rows + [('新生児 延数','nb_days','i'),('新生児 入院（出生）','nb_adm','i'),('新生児 退院','nb_dis','i')] %}{% endif %}
+{% set allc = cols + [('計', total)] %}
+<div class="table-wrap mb-3">
+<table class="table table-bordered table-sm stat">
+  <thead><tr><th class="l">{{ title }}</th>{% for n, c in allc %}<th>{{ n }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for label, key, kind in rows %}
+  <tr><td class="l {{ 'c-cum' if kind != 'i' }}">{{ label }}</td>
+    {% for n, c in allc %}{% set v = c[key] if c else none %}
+    <td class="{{ 'c-cum' if loop.index0 >= 0 and kind != 'i' }}">{{ (v|fint) if kind == 'i' else ((v|fnum) if kind == 'n' else (v|fpct)) }}</td>{% endfor %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% macro kpi_table(rep) %}
+<div class="table-wrap">
+<table class="table table-bordered table-sm stat">
+  <thead><tr><th class="l">指標</th><th>当月</th><th>前月</th><th>前年同月</th><th>前年同月差</th><th class="c-cum">年度累計</th><th class="c-prev">前年同期</th><th>累計差</th></tr></thead>
+  <tbody>
+  {% for k in rep.kpis %}
+  {% set pt = 'pt' if k.unit == '%' else '' %}
+  <tr><td class="l">{{ k.label }}<span class="text-muted">（{{ k.unit }}）</span></td>
+    <td class="fw-semibold">{{ k.value|fmetric(k.nd) }}</td><td>{{ k.prev_month|fmetric(k.nd) }}</td><td>{{ k.prev_year|fmetric(k.nd) }}</td>
+    <td>{% if k.direction == 'none' %}{{ k.yoy|fsigned(k.nd) }}{% else %}{{ diff(k.yoy, k.direction == 'up', k.nd, pt) }}{% endif %}</td>
+    <td class="c-cum">{{ k.cum|fmetric(k.nd) }}</td><td class="c-prev">{{ k.prev_cum|fmetric(k.nd) }}</td>
+    <td>{% if k.direction == 'none' %}{{ k.cum_diff|fsigned(k.nd) }}{% else %}{{ diff(k.cum_diff, k.direction == 'up', k.nd, pt) }}{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% macro pdf_menu(url, default_orient, kind='monthly', pages_default='', label='PDF') %}
+{% set sep = '&' if '?' in url else '?' %}
+<div class="btn-group btn-group-sm">
+  <a class="btn btn-primary" href="{{ url }}" target="_blank">{{ label }}（{{ '縦' if default_orient == 'portrait' else '横' }}）</a>
+  <button type="button" class="btn btn-primary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" data-bs-auto-close="outside"></button>
+  <form class="dropdown-menu dropdown-menu-end p-3" style="min-width:250px" action="{{ url.split('?')[0] }}" target="_blank">
+    {% if '?' in url %}{% for kv in url.split('?')[1].split('&') %}{% set k, v = kv.split('=') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endif %}
+    <div class="small fw-bold mb-1">用紙の向き</div>
+    <div class="btn-group w-100 mb-2" role="group">
+      <input type="radio" class="btn-check" name="orient" id="{{ kind }}op" value="portrait" {{ 'checked' if default_orient == 'portrait' }}><label class="btn btn-outline-secondary btn-sm" for="{{ kind }}op">▯ 縦</label>
+      <input type="radio" class="btn-check" name="orient" id="{{ kind }}ol" value="landscape" {{ 'checked' if default_orient == 'landscape' }}><label class="btn btn-outline-secondary btn-sm" for="{{ kind }}ol">▭ 横</label>
+    </div>
+    {% if kind == 'daily' %}
+    <input type="hidden" name="charts" value="0">
+    <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="charts" value="1" id="{{ kind }}ch" {{ 'checked' if pages_default == '1' }}><label class="form-check-label small" for="{{ kind }}ch">グラフを付ける</label></div>
+    {% elif kind == 'monthly' %}
+    <div class="small fw-bold mb-1">ページ</div>
+    {% for k, l in [('inpatient','入院（診療科別・病棟別）'),('outpatient','外来'),('movement','患者動態'),('kpi','主要指標・所見'),('trend','推移グラフ'),('custom','その他の指標')] %}
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="p" value="{{ k }}" id="p{{ k }}" {{ 'checked' if k in pages_default }}><label class="form-check-label small" for="p{{ k }}">{{ l }}</label></div>
+    {% endfor %}
+    {% endif %}
+    <div class="d-flex gap-2 mt-2">
+      <button class="btn btn-sm btn-primary flex-fill">表示</button>
+      <button class="btn btn-sm btn-outline-primary flex-fill" name="dl" value="1">ダウンロード</button>
+    </div>
+  </form>
+</div>
+{% endmacro %}

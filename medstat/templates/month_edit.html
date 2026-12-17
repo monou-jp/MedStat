@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}月報の修正 {{ ym|ymlabel }}{% endblock %}
+{% block content %}
+{% set can_edit = editable and user.role in ('admin', 'editor') %}
+<div class="page-head">
+  <h1>月報の{{ '修正' if has_daily else '入力' }} {{ ym|ymlabel }}</h1>
+  <span class="badge {{ {'open':'text-bg-warning','draft':'text-bg-info','published':'text-bg-success'}[status] }}">{{ label }}</span>
+  <a class="btn btn-sm btn-outline-secondary" href="/month/{{ ym }}">‹ 月次締めに戻る</a>
+  <a class="ms-auto btn btn-sm btn-outline-primary" href="/report/{{ ym }}">月報を見る</a>
+</div>
+{% if not editable %}
+<div class="alert alert-secondary small">この月の月報は編集できません（{{ '確定済み' if status == 'published' else ('日報を常に正とする運用なので、修正は日報で行います' if store.mode == 'daily' else '先に月次締めを行ってください') }}）。</div>
+{% endif %}
+<div class="alert alert-light border small">
+  {% if has_daily %}<span class="border border-warning px-1">黄枠</span> は日報合計から修正したセル、小さい数字は日報合計の値です。{% endif %}
+  月末在院数は翌月日報の「前日在院」の繰越元になります。Excel から範囲貼り付けも可能です。<span id="paste-note" class="text-success fw-bold ms-2"></span>
+</div>
+
+<form method="post" action="/month/{{ ym }}/edit" data-grid-form>
+<input type="hidden" name="_csrf" value="{{ csrf }}">
+<fieldset {{ 'disabled' if not can_edit }}>
+<div class="row g-3 mb-3">
+  <div class="col-md-3"><label class="form-label small mb-1">暦日数</label><input class="form-control form-control-sm" value="{{ days }}日" disabled></div>
+  <div class="col-md-3"><label class="form-label small mb-1">外来診療日数</label>
+    <input class="form-control form-control-sm" name="outpatient_days" value="{{ mi.outpatient_days if mi and mi.outpatient_days else '' }}" placeholder="未入力なら {{ op_days_default }}日（カレンダー）"></div>
+</div>
+
+{% set ns = namespace(r=0) %}
+<div class="card mb-3"><div class="card-header">入院（病棟 × 診療科）</div>
+<div class="table-wrap">
+<table class="table table-bordered table-sm grid mb-0">
+  <thead><tr><th>病棟／診療科</th>{% for f, l in fields %}<th>{{ l }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for w, ds in rows %}
+    <tr class="ward-head"><td colspan="{{ fields|length + 1 }}">{{ w.name }}（{{ store.beds('ward', w.id, ym) }}床・{{ w.ward_type }}）</td></tr>
+    {% for d in ds %}
+    {% set cur = mip.get((w.id, d.id)) %}{% set dv = dip.get((w.id, d.id)) %}
+    <tr><td class="name">　{{ d.name }}</td>
+      {% for f, l in fields %}
+      {% set v = cur[f] if cur else none %}{% set dvv = dv[f] if dv else none %}
+      {% set changed = has_daily and cur and (v or 0) != (dvv or 0) %}
+      <td class="{{ 'border border-warning border-2' if changed }}"><input inputmode="numeric" name="ip|{{ w.id }}|{{ d.id }}|{{ f }}" value="{{ '' if v is none else v }}" placeholder="{{ '' if dvv is none else dvv }}"
+           data-r="{{ ns.r }}" data-c="{{ loop.index0 }}" data-sum="w{{ w.id }}-{{ f }} h-{{ f }}">
+        {% if changed %}<div class="text-end text-muted" style="font-size:10px;line-height:1">日報 {{ dvv if dvv is not none else 0 }}</div>{% endif %}</td>
+      {% endfor %}
+    </tr>
+    {% set ns.r = ns.r + 1 %}
+    {% endfor %}
+    <tr class="sub"><td>{{ w.name }} 計</td>{% for f, l in fields %}<td data-total="w{{ w.id }}-{{ f }}"></td>{% endfor %}</tr>
+  {% endfor %}
+  <tr class="sub" style="border-top:2px solid #333"><td>病院 合計</td>{% for f, l in fields %}<td data-total="h-{{ f }}"></td>{% endfor %}</tr>
+  </tbody>
+</table>
+</div></div>
+
+{% if nb_wards %}
+<div class="card mb-3"><div class="card-header">新生児</div><div class="table-wrap">
+<table class="table table-bordered table-sm grid mb-0" style="max-width:760px">
+  <thead><tr><th>病棟</th><th>新生児延数</th><th>入院（出生）</th><th>退院</th><th>月末在院数</th></tr></thead>
+  <tbody>{% for w in nb_wards %}{% set ni = loop.index0 %}{% set cur = mnb.get(w.id) %}{% set dv = dnb.get(w.id) %}
+  <tr><td class="name">{{ w.name }}</td>
+    {% for f in ['days', 'admissions', 'discharges', 'end_census'] %}{% set v = cur[f] if cur else none %}{% set dvv = dv[f] if dv else none %}
+    <td class="{{ 'border border-warning border-2' if has_daily and cur and (v or 0) != (dvv or 0) }}"><input inputmode="numeric" name="nb|{{ w.id }}|{{ f }}" value="{{ '' if v is none else v }}" placeholder="{{ '' if dvv is none else dvv }}" data-r="{{ ni }}" data-c="{{ loop.index0 }}"></td>{% endfor %}</tr>
+  {% endfor %}</tbody>
+</table></div></div>
+{% endif %}
+
+<div class="card mb-3"><div class="card-header">外来（診療科別）</div>
+<div class="table-wrap">
+<table class="table table-bordered table-sm grid mb-0">
+  <thead><tr><th>診療科</th>{% for f, l in OP_FIELDS %}<th>{{ l }}</th>{% endfor %}<th>外来計</th></tr></thead>
+  <tbody>
+  {% for d in op_depts %}{% set oi = loop.index0 %}
+  {% set cur = mop.get(d.id) %}{% set dv = dop.get(d.id) %}
+  <tr data-row-total><td class="name">{{ d.name }}</td>
+    {% for f, l in OP_FIELDS %}{% set v = cur[f] if cur else none %}{% set dvv = dv[f] if dv else none %}
+    <td class="{{ 'border border-warning border-2' if has_daily and cur and (v or 0) != (dvv or 0) }}"><input inputmode="numeric" name="op|{{ d.id }}|{{ f }}" value="{{ '' if v is none else v }}" placeholder="{{ '' if dvv is none else dvv }}"
+         data-r="{{ oi }}" data-c="{{ loop.index0 }}" data-sum="o-{{ f }}{{ ' o-all' if loop.index0 < (4 if rules.op_after else 2) or (f == 'inpatient_consult' and rules.op_consult) }}"
+         {% if loop.index0 < 2 %}data-kind="in"{% elif loop.index0 < 4 and rules.op_after %}data-kind="out"{% elif f == 'inpatient_consult' and rules.op_consult %}data-kind="out"{% endif %}></td>
+    {% endfor %}
+    <td class="name text-end fw-semibold" data-rowsum></td>
+  </tr>
+  {% endfor %}
+  <tr class="sub" style="border-top:2px solid #333"><td>計</td>{% for f, l in OP_FIELDS %}<td data-total="o-{{ f }}"></td>{% endfor %}<td data-total="o-all"></td></tr>
+  </tbody>
+</table>
+</div>
+<div class="card-footer small text-muted">外来計 ＝ {{ rules.op_total_label() }}。</div>
+</div>
+</fieldset>
+{% if can_edit %}
+<div class="sticky-save d-flex gap-2 align-items-center">
+  <button class="btn btn-primary px-4">保存</button>
+  <span class="small text-muted">保存後、「月次締め」画面から確定公開してください。</span>
+</div>
+{% endif %}
+</form>
+{% endblock %}

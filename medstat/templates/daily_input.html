@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% import "_tables.html" as T %}
+{% block title %}日報入力{% endblock %}
+{% block content %}
+{% set can_edit = user.role in ('admin', 'editor') %}
+{% set auto = rules.census_input == 'auto' %}
+<div class="page-head">
+  <h1>日報入力</h1>
+  <form class="d-flex gap-1 align-items-center" onsubmit="location.href='/daily/'+this.a.value+'/'+(this.b.value||this.a.value);return false;">
+    <input type="date" name="a" value="{{ a }}" class="form-control form-control-sm w-auto">
+    <span>〜</span>
+    <input type="date" name="b" value="{{ dates[-1] }}" class="form-control form-control-sm w-auto">
+    <button class="btn btn-sm btn-outline-secondary">表示</button>
+  </form>
+  <div class="btn-group btn-group-sm">
+    <a class="btn btn-outline-secondary" href="/daily/{{ dates[0]|prevday }}/{{ dates[0]|prevday }}">‹ 前日</a>
+    <a class="btn btn-outline-secondary" href="/daily/{{ dates[-1]|nextday }}/{{ dates[-1]|nextday }}">翌日 ›</a>
+  </div>
+  <div class="ms-auto d-flex gap-2">
+    {{ T.pdf_menu('/days/pdf?from=' ~ dates[0] ~ '&to=' ~ dates[-1], S.pdf_orient_daily, 'daily', S.daily_pdf_charts, 'この期間の日報PDF') }}
+  </div>
+</div>
+
+{% if missing %}
+<div class="alert alert-warning py-2 small">
+  <b>未入力の日：</b>
+  {% for d in missing %}<a href="/daily/{{ d }}/{{ d }}" class="me-2">{{ d|shortdate }}</a>{% endfor %}
+  {% if missing|length > 1 %}<a class="btn btn-sm btn-warning py-0 ms-2" href="/daily/{{ missing[0] }}/{{ missing[-1] if missing|length <= max_days else missing[max_days - 1] }}">まとめて入力</a>{% endif %}
+</div>
+{% endif %}
+
+<div class="alert alert-light border small py-2">
+  <div>前日在院の繰越元：<b>{{ prev_src or 'なし（運用開始日なので在院数を直接入力してください）' }}</b>
+  ／在院数：<b>{{ '自動計算（前日在院＋入−出）' if auto else '直接入力（計算値と違うと警告）' }}</b>
+  ／死亡：<b>{{ '退院に含む（内数）' if rules.death_in_dis else '退院とは別（外数）' }}</b></div>
+  <div class="text-muted">休日分は期間を指定してまとめて入力できます（最大{{ max_days }}日）。Excel から範囲を貼り付けると右・下のセルへ展開します。同日入退院は入院・退院の内数です。</div>
+</div>
+
+<div class="mb-2 small">{% for dd in days %}<a href="#d{{ dd.date }}" class="badge {{ 'text-bg-success' if dd.entered else 'text-bg-secondary' }} me-1 text-decoration-none">{{ dd.label }}{% if dd.holiday %} {{ dd.holiday }}{% endif %}</a>{% endfor %}</div>
+
+<form method="post" action="/daily/{{ dates[0] }}/{{ dates[-1] }}" data-grid-form>
+<input type="hidden" name="_csrf" value="{{ csrf }}">
+{% for dd in days %}{% set i = loop.index0 %}{% set d = dd.date %}
+<div class="card mb-3 {{ 'border-secondary' if dd.locked }}" id="d{{ d }}">
+  <div class="card-header d-flex flex-wrap align-items-center gap-3">
+    <span class="fs-6">{{ d|datelabel }}</span>
+    {% if dd.holiday %}<span class="badge text-bg-danger">{{ dd.holiday }}</span>{% endif %}
+    {% if dd.entered %}<span class="badge text-bg-success">入力済</span>{% else %}<span class="badge text-bg-secondary">未入力</span>{% endif %}
+    {% if dd.locked %}<span class="badge text-bg-dark">月次締め・確定済み（編集不可）</span>{% endif %}
+    <div class="form-check mb-0 ms-2"><input class="form-check-input" type="checkbox" name="day|{{ d }}|clinic" id="cl{{ i }}" {{ 'checked' if dd.clinic }} {{ 'disabled' if dd.locked }}>
+      <label class="form-check-label small" for="cl{{ i }}">外来診療日{% if dd.clinic != dd.clinic_auto %}<span class="text-danger">（手動変更）</span>{% endif %}</label></div>
+    <input class="form-control form-control-sm" style="max-width:340px" name="day|{{ d }}|note" value="{{ dd.note or '' }}" placeholder="メモ（日報に印字）" {{ 'disabled' if dd.locked }}>
+    <a class="ms-auto small" href="/day/{{ d }}">日報を見る</a>
+  </div>
+  {% if not dd.locked %}<input type="hidden" name="day|{{ d }}|present" value="1">{% endif %}
+  <fieldset {{ 'disabled' if dd.locked or not can_edit }}>
+  {% if dd.checks %}
+  <ul class="list-group list-group-flush small">{% for lvl, m in dd.checks %}<li class="list-group-item py-1"><span class="badge {{ 'text-bg-danger' if lvl == 'error' else ('text-bg-warning' if lvl == 'warn' else 'text-bg-light') }} me-1">{{ {'error':'エラー','warn':'確認','info':'情報'}[lvl] }}</span>{{ m }}</li>{% endfor %}</ul>
+  {% endif %}
+  <div class="table-wrap">
+  <table class="table table-bordered table-sm grid mb-0" data-day="{{ i }}">
+    <thead><tr><th>病棟／診療科</th><th>前日在院</th>{% for f, l in dip_fields %}<th>{{ l }}</th>{% endfor %}<th>在院（24時）</th></tr></thead>
+    <tbody>
+    {% set ns = namespace(r=0) %}
+    {% for w, ds in rows %}
+      <tr class="ward-head"><td colspan="{{ dip_fields|length + 3 }}">{{ w.name }}（{{ store.beds('ward', w.id, d[:7]) }}床）</td></tr>
+      {% for dp in ds %}{% set cur = ip.get(d, {}).get((w.id, dp.id)) %}
+      <tr class="iprow" data-di="{{ i }}" data-cell="{{ w.id }}-{{ dp.id }}" data-ward="{{ w.id }}">
+        <td class="name">　{{ dp.name }}</td>
+        <td class="name text-end text-muted prev"></td>
+        {% for f, l in dip_fields %}
+        <td><input inputmode="numeric" class="f-{{ f }}" name="ip|{{ d }}|{{ w.id }}|{{ dp.id }}|{{ f }}" value="{{ cur[f] if cur and cur[f] else '' }}"
+             data-r="{{ ns.r }}" data-c="{{ loop.index0 }}" data-sum="d{{ i }}w{{ w.id }}-{{ f }} d{{ i }}h-{{ f }}"></td>
+        {% endfor %}
+        <td><input inputmode="numeric" class="census fw-bold" name="ip|{{ d }}|{{ w.id }}|{{ dp.id }}|census" value="{{ cur.census if cur else '' }}"
+             data-r="{{ ns.r }}" data-c="{{ dip_fields|length }}" data-sum="d{{ i }}w{{ w.id }}-census d{{ i }}h-census"></td>
+      </tr>
+      {% set ns.r = ns.r + 1 %}
+      {% endfor %}
+      <tr class="sub"><td>{{ w.name }} 計</td><td data-prevtotal="d{{ i }}w{{ w.id }}"></td>{% for f, l in dip_fields %}<td data-total="d{{ i }}w{{ w.id }}-{{ f }}"></td>{% endfor %}<td data-total="d{{ i }}w{{ w.id }}-census"></td></tr>
+    {% endfor %}
+    <tr class="sub" style="border-top:2px solid #333"><td>病院 合計</td><td data-prevtotal="d{{ i }}h"></td>{% for f, l in dip_fields %}<td data-total="d{{ i }}h-{{ f }}"></td>{% endfor %}<td data-total="d{{ i }}h-census"></td></tr>
+    </tbody>
+  </table>
+  </div>
+  {% if nb_wards %}
+  <div class="px-3 pt-2 small fw-bold">新生児</div>
+  <div class="table-wrap px-2"><table class="table table-bordered table-sm grid mb-2" style="max-width:640px">
+    <thead><tr><th>病棟</th><th>前日在院</th><th>入院（出生）</th><th>退院</th><th>在院（24時）</th></tr></thead>
+    <tbody>{% for w in nb_wards %}{% set cur = nb.get(d, {}).get(w.id) %}
+      <tr class="nbrow" data-di="{{ i }}" data-cell="{{ w.id }}"><td class="name">{{ w.name }}</td><td class="name text-end text-muted prev"></td>
+        <td><input inputmode="numeric" class="f-admissions" name="nb|{{ d }}|{{ w.id }}|admissions" value="{{ cur.admissions if cur and cur.admissions else '' }}" data-r="{{ loop.index0 }}" data-c="0"></td>
+        <td><input inputmode="numeric" class="f-discharges" name="nb|{{ d }}|{{ w.id }}|discharges" value="{{ cur.discharges if cur and cur.discharges else '' }}" data-r="{{ loop.index0 }}" data-c="1"></td>
+        <td><input inputmode="numeric" class="census fw-bold" name="nb|{{ d }}|{{ w.id }}|census" value="{{ cur.census if cur else '' }}" data-r="{{ loop.index0 }}" data-c="2"></td></tr>
+    {% endfor %}</tbody></table></div>
+  {% endif %}
+  <div class="px-3 pt-2 small fw-bold">外来{% if not dd.clinic %} <span class="text-muted fw-normal">（休診日：時間外・救急のみの入力で可）</span>{% endif %}</div>
+  <div class="table-wrap">
+  <table class="table table-bordered table-sm grid mb-0">
+    <thead><tr><th>診療科</th>{% for f, l in OP_FIELDS %}<th>{{ l }}</th>{% endfor %}<th>外来計</th></tr></thead>
+    <tbody>
+    {% for dp in op_depts %}{% set oi = loop.index0 %}{% set cur = op.get(d, {}).get(dp.id) %}
+    <tr data-row-total><td class="name">{{ dp.name }}</td>
+      {% for f, l in OP_FIELDS %}
+      <td><input inputmode="numeric" name="op|{{ d }}|{{ dp.id }}|{{ f }}" value="{{ cur[f] if cur and cur[f] else '' }}"
+           data-r="{{ oi }}" data-c="{{ loop.index0 }}"
+           data-sum="d{{ i }}o-{{ f }}{{ (' d' ~ i ~ 'o-all') if loop.index0 < (4 if rules.op_after else 2) or (f == 'inpatient_consult' and rules.op_consult) }}"
+           {% if loop.index0 < 2 %}data-kind="in"{% elif loop.index0 < 4 and rules.op_after %}data-kind="out"{% elif f == 'inpatient_consult' and rules.op_consult %}data-kind="out"{% endif %}></td>
+      {% endfor %}
+      <td class="name text-end fw-semibold" data-rowsum></td>
+    </tr>
+    {% endfor %}
+    <tr class="sub" style="border-top:2px solid #333"><td>計</td>{% for f, l in OP_FIELDS %}<td data-total="d{{ i }}o-{{ f }}"></td>{% endfor %}<td data-total="d{{ i }}o-all"></td></tr>
+    </tbody>
+  </table>
+  </div>
+  </fieldset>
+</div>
+{% endfor %}
+
+{% if can_edit %}
+<div class="sticky-save d-flex gap-2 align-items-center">
+  <button class="btn btn-primary px-4" name="next" value="stay">保存</button>
+  <button class="btn btn-outline-primary" name="next" value="view">保存して日報を見る</button>
+  <span class="small text-muted">外来計 ＝ {{ rules.op_total_label() }}。保存すると入力チェックを再実行します。</span>
+</div>
+{% endif %}
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  const PREV = {{ prev_ip|tojson_safe }}, PREVNB = {{ prev_nb|tojson_safe }};
+  const AUTO = {{ 'true' if auto else 'false' }}, HAS_PREV = {{ 'true' if prev_src else 'false' }}, DEATH_IN = {{ 'true' if rules.death_in_dis else 'false' }};
+  const NDAYS = {{ days|length }};
+  const num = el => el ? (parseFloat((el.value||'').replace(/,/g,'')) || 0) : 0;
+  function recompute(){
+    let prev = Object.assign({}, PREV), prevnb = Object.assign({}, PREVNB);
+    for (let i = 0; i < NDAYS; i++) {
+      const next = {}, nextnb = {}, ptot = {};
+      document.querySelectorAll('tr.iprow[data-di="'+i+'"]').forEach(tr => {
+        const cell = tr.dataset.cell, p = prev[cell] || 0;
+        const g = f => num(tr.querySelector('.f-'+f));
+        const out = g('discharges') + g('tout_dept') + g('tout_ward') + (DEATH_IN ? 0 : g('deaths'));
+        const calc = p + g('admissions') + g('tin_dept') + g('tin_ward') - out;
+        const known = i > 0 || HAS_PREV;
+        tr.querySelector('.prev').textContent = known ? p : '-';
+        const c = tr.querySelector('.census');
+        if (AUTO && known) { c.value = calc; c.readOnly = true; c.classList.add('bg-light'); }
+        else if (known) { c.classList.toggle('is-invalid', c.value !== '' && +c.value !== calc); c.placeholder = calc; }
+        next[cell] = c.value === '' ? (known ? calc : 0) : +c.value;
+        ptot['w'+tr.dataset.ward] = (ptot['w'+tr.dataset.ward] || 0) + (known ? p : 0);
+        ptot['h'] = (ptot['h'] || 0) + (known ? p : 0);
+      });
+      document.querySelectorAll('[data-prevtotal^="d'+i+'"]').forEach(el => {
+        const k = el.dataset.prevtotal.slice(('d'+i).length);
+        el.textContent = (i > 0 || HAS_PREV) ? (ptot[k] || 0).toLocaleString('ja-JP') : '-';
+      });
+      document.querySelectorAll('tr.nbrow[data-di="'+i+'"]').forEach(tr => {
+        const cell = tr.dataset.cell, p = prevnb[cell] || 0, known = i > 0 || HAS_PREV;
+        const calc = p + num(tr.querySelector('.f-admissions')) - num(tr.querySelector('.f-discharges'));
+        tr.querySelector('.prev').textContent = known ? p : '-';
+        const c = tr.querySelector('.census');
+        if (AUTO && known) { c.value = calc; c.readOnly = true; c.classList.add('bg-light'); }
+        nextnb[cell] = c.value === '' ? calc : +c.value;
+      });
+      prev = next; prevnb = nextnb;
+    }
+    if (window.msRecalcAll) window.msRecalcAll();
+  }
+  window.msOnGridInput = function(){ recompute(); };
+  recompute();
+})();
+</script>
+{% endblock %}

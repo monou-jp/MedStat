@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}傾向分析{% endblock %}
+{% block content %}
+{% set meta = METRICS[metric] %}{% set a = ch.analysis %}
+<div class="page-head"><h1>傾向分析</h1></div>
+<form class="row g-2 align-items-end mb-3" method="get">
+  <div class="col-auto"><label class="form-label small mb-0">対象</label>
+    <select name="key" class="form-select form-select-sm" onchange="this.form.submit()">{% for k, l in keys %}<option value="{{ k }}" {{ 'selected' if k == key_s }}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="col-auto"><label class="form-label small mb-0">指標</label>
+    <select name="metric" class="form-select form-select-sm" onchange="this.form.submit()">{% for n, m in METRICS.items() if scope in m[4] %}<option value="{{ n }}" {{ 'selected' if n == metric }}>{{ m[0] }}</option>{% endfor %}</select></div>
+  <div class="col-auto"><label class="form-label small mb-0">基準月</label>
+    <select name="ym" class="form-select form-select-sm" onchange="this.form.submit()">{% for m in months|reverse %}<option value="{{ m }}" {{ 'selected' if m == ym }}>{{ m|ymlabel }}</option>{% endfor %}</select></div>
+  <div class="col-auto"><label class="form-label small mb-0">表示期間</label>
+    <select name="months" class="form-select form-select-sm" onchange="this.form.submit()">{% for n in [24, 36, 48, 60] %}<option value="{{ n }}" {{ 'selected' if n == n_months }}>{{ n }}か月</option>{% endfor %}</select></div>
+</form>
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card mb-3"><div class="card-header">{{ key_label }}・{{ meta[0] }}（{{ meta[1] }}）の推移と管理限界</div>
+      <div class="card-body"><div class="chart-box tall"><canvas id="c-main"></canvas></div>
+      <div class="small text-muted mt-2">
+        {% if ch.seasonal %}灰色線＝実績、青線＝季節調整値（過去の完結年度から求めた月別季節指数で割った値）。{% else %}季節調整には完結した年度が2年度以上必要です（現在は実績のまま判定）。{% endif %}
+        帯＝基準月より前 最大24か月の平均 ± {{ zw }}σ（濃い帯）／± {{ za }}σ（薄い帯）。帯の外は「いつもと違う」月です。</div>
+      </div></div>
+    <div class="card mb-3"><div class="card-header">年度別比較（{{ meta[0] }}）</div>
+      <div class="card-body"><div class="chart-box"><canvas id="c-ov"></canvas></div></div></div>
+  </div>
+  <div class="col-xl-4">
+    <div class="card mb-3"><div class="card-header">{{ ym|ymlabel }} の判定</div>
+      {% if a %}
+      <table class="table table-sm stat mb-0">
+        <tr><td class="l">当月値</td><td class="fw-bold">{{ a.value|fmetric(meta[2], meta[1]) }}</td></tr>
+        <tr><td class="l">平常値の目安{{ '（季節考慮）' if a.seasonal }}</td><td>{{ a.expected|fmetric(meta[2], meta[1]) if a.expected is defined else '-' }}</td></tr>
+        <tr><td class="l">z 値（いつもとの差 ÷ ばらつき）</td><td>{% if a.z is not none %}<span class="{{ 'text-danger fw-bold' if a.z|abs >= za else ('text-warning fw-bold' if a.z|abs >= zw else '') }}">{{ '%+.2f'|format(a.z) }}</span>{% else %}-{% endif %}</td></tr>
+        <tr><td class="l">前年同月</td><td>{{ a.prev_year|fmetric(meta[2], meta[1]) }}（{{ a.yoy|fsigned(meta[2]) }}）</td></tr>
+        <tr><td class="l">直近12か月の傾き</td><td>{% if a.slope is defined %}{{ '%+.3f'|format(a.slope) }}/月（p={{ '%.3f'|format(a.p) }}{{ '、有意' if a.p < 0.05 }}）{% else %}-{% endif %}</td></tr>
+        <tr><td class="l">連続上昇／下降</td><td>{{ a.run_up }} ／ {{ a.run_down }} か月</td></tr>
+        <tr><td class="l">平均の片側に連続</td><td>{{ a.run_side|abs }} か月（{{ '上' if a.run_side > 0 else ('下' if a.run_side < 0 else '-') }}）</td></tr>
+        <tr><td class="l">比較に使った過去月数</td><td>{{ a.n_hist }}</td></tr>
+        {% if target is not none %}<tr><td class="l">年度目標</td><td>{{ target }}{{ meta[1] }}</td></tr>{% endif %}
+        {% if fc %}<tr class="c-tgt"><td class="l c-tgt">年度末 着地予測<br><span class="small text-muted">{{ fc.method }}</span></td>
+          <td class="c-tgt fw-bold">{{ fc.point|fmetric(meta[2] if metric == 'occupancy' else 0, meta[1]) }}
+          {% if fc.low is defined and fc.low is not none %}<br><span class="small fw-normal">（{{ fc.low|fint }}〜{{ fc.high|fint }}）</span>{% endif %}</td></tr>{% endif %}
+      </table>
+      {% else %}<div class="card-body text-muted">データがありません。</div>{% endif %}
+    </div>
+    <div class="card"><div class="card-header">{{ key_label }} の全指標スキャン</div>
+      <div class="table-wrap"><table class="table table-sm stat mb-0">
+        <thead><tr><th class="l">指標</th><th>当月</th><th>z</th><th>前年差</th><th>傾向</th></tr></thead>
+        <tbody>{% for n, m, s in scan %}
+        <tr><td class="l"><a href="?key={{ key_s }}&metric={{ n }}&ym={{ ym }}">{{ m[0] }}</a></td><td>{{ s.value|fmetric(m[2]) }}</td>
+          <td>{% if s.z is not none %}<span class="{{ 'text-danger fw-bold' if s.z|abs >= za else ('text-warning fw-bold' if s.z|abs >= zw else 'text-muted') }}">{{ '%+.1f'|format(s.z) }}</span>{% endif %}</td>
+          <td>{{ s.yoy|fsigned(m[2]) }}</td>
+          <td>{% if s.p is defined and s.p is not none and s.p < 0.05 %}{{ '↗' if s.slope > 0 else '↘' }}{% else %}<span class="text-muted">→</span>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      <div class="card-footer small text-muted">傾向：直近12か月の回帰が有意（p&lt;0.05）なら ↗／↘。</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  const ch = {{ ch|tojson_safe }};
+  const a = ch.analysis || {};
+  const labels = ch.yms.map(m => m.slice(2).replace('-', '/'));
+  const ds = [
+    {label:'実績', data:ch.raw, borderColor:'#9aa1a9', backgroundColor:'#9aa1a9', borderWidth:1.5, pointRadius:2, tension:.15},
+  ];
+  if (ch.seasonal) ds.push({label:'季節調整値', data:ch.adj, borderColor:'#1f5aa6', backgroundColor:'#1f5aa6', borderWidth:2.5, pointRadius:3, tension:.15});
+  if (a.mean !== null && a.mean !== undefined && a.sd) {
+    const zw = {{ zw }}, za = {{ za }};
+    const line = v => labels.map(() => v);
+    ds.push({label:'+'+za+'σ', data:line(a.mean + za*a.sd), borderColor:'rgba(179,38,30,.25)', backgroundColor:'rgba(179,38,30,.06)', borderWidth:1, pointRadius:0, fill:'+3'});
+    ds.push({label:'+'+zw+'σ', data:line(a.mean + zw*a.sd), borderColor:'rgba(184,110,0,.4)', backgroundColor:'rgba(31,90,166,.08)', borderWidth:1, pointRadius:0, fill:'+1', borderDash:[4,3]});
+    ds.push({label:'-'+zw+'σ', data:line(a.mean - zw*a.sd), borderColor:'rgba(184,110,0,.4)', borderWidth:1, pointRadius:0, borderDash:[4,3]});
+    ds.push({label:'-'+za+'σ', data:line(a.mean - za*a.sd), borderColor:'rgba(179,38,30,.25)', borderWidth:1, pointRadius:0});
+    ds.push({label:'平均', data:line(a.mean), borderColor:'#2b9a8c', borderWidth:1, pointRadius:0, borderDash:[2,2]});
+  }
+  msChart('c-main', {type:'line', data:{labels, datasets:ds}, options:{plugins:{legend:{labels:{filter:i=>!/σ/.test(i.text) || i.text.indexOf('+')===0}}}}});
+  const P = window.MS_PALETTE;
+  msChart('c-ov', {type:'line', data:{labels:ch.month_labels, datasets: ch.overlay.map((o,i)=>({label:o.fy+'年度', data:o.vals, borderColor:P[i], backgroundColor:P[i], borderWidth:i===0?3:1.5, borderDash:i===0?[]:[5,4], pointRadius:i===0?3:1, tension:.2}))}});
+})();
+</script>
+{% endblock %}
